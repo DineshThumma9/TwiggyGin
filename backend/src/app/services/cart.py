@@ -1,0 +1,158 @@
+from uuid import UUID
+
+from sqlmodel import delete, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.exceptions import ConflictError, NotFoundError
+from app.models import CartItem, Dish, Restaurant, User
+from app.schemas import CartItemAdd, CartItemRead, CartItemUpdate, CartRead
+from app.services.guardrails import ensure_restaurant_open, estimate_eta_mins, validate_dish_for_user
+
+MAX_ITEM_QUANTITY = 50
+
+
+async def _load_cart_rows(
+    session: AsyncSession,
+    user_id: UUID,
+) -> list[tuple[CartItem, Dish, Restaurant]]:
+    stmt = (
+        select(CartItem, Dish, Restaurant)
+        .join(Dish, CartItem.dish_id == Dish.id)
+        .join(Restaurant, CartItem.restaurant_id == Restaurant.id)
+        .where(CartItem.user_id == user_id)
+        .order_by(CartItem.created_at, CartItem.id)
+    )
+    rows = await session.exec(stmt)
+    return list(rows.all())
+
+
+async def get_cart(session: AsyncSession, user: User) -> CartRead:
+    rows = await _load_cart_rows(session, user.id)
+    if not rows:
+        return CartRead(
+            restaurant_id=None,
+            restaurant_name=None,
+            items=[],
+            item_count=0,
+            total_amount=0,
+            eta_mins=None,
+        )
+
+    restaurant = rows[0][2]
+    items: list[CartItemRead] = []
+    total_amount = 0
+    item_count = 0
+    max_prep = 0
+
+    for cart_item, dish, _ in rows:
+        line_total = dish.price * cart_item.quantity
+        total_amount += line_total
+        item_count += cart_item.quantity
+        max_prep = max(max_prep, dish.prep_minutes)
+        items.append(
+            CartItemRead(
+                id=cart_item.id,
+                restaurant_id=cart_item.restaurant_id,
+                dish_id=dish.id,
+                dish_name=dish.name,
+                veg_type=dish.veg_type,
+                jain_friendly=dish.jain_friendly,
+                spice_level=dish.spice_level,
+                allergens=dish.allergens,
+                unit_price=dish.price,
+                quantity=cart_item.quantity,
+                line_total=line_total,
+            )
+        )
+
+    return CartRead(
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.name,
+        items=items,
+        item_count=item_count,
+        total_amount=total_amount,
+        eta_mins=estimate_eta_mins(user, restaurant, max_prep),
+    )
+
+
+async def add_to_cart(session: AsyncSession, user: User, payload: CartItemAdd) -> CartRead:
+    dish = await session.get(Dish, payload.dish_id)
+    if dish is None:
+        raise NotFoundError(f"Dish {payload.dish_id} not found.", code="dish_not_found")
+
+    restaurant = await session.get(Restaurant, dish.restaurant_id)
+    if restaurant is None:
+        raise NotFoundError(f"Restaurant {dish.restaurant_id} not found.", code="restaurant_not_found")
+
+    ensure_restaurant_open(restaurant)
+    validate_dish_for_user(user, dish)
+
+    existing_rows = list(
+        (await session.exec(select(CartItem).where(CartItem.user_id == user.id))).all()
+    )
+    if existing_rows and existing_rows[0].restaurant_id != dish.restaurant_id:
+        raise ConflictError(
+            "Your cart already has items from another restaurant. Clear your cart first.",
+            code="different_restaurant",
+        )
+
+    existing_item = next((row for row in existing_rows if row.dish_id == dish.id), None)
+    if existing_item is not None:
+        new_qty = existing_item.quantity + payload.quantity
+        if new_qty > MAX_ITEM_QUANTITY:
+            raise ConflictError(
+                f"Maximum quantity per item is {MAX_ITEM_QUANTITY}.",
+                code="quantity_limit",
+            )
+        existing_item.quantity = new_qty
+        session.add(existing_item)
+    else:
+        session.add(
+            CartItem(
+                user_id=user.id,
+                restaurant_id=dish.restaurant_id,
+                dish_id=dish.id,
+                quantity=payload.quantity,
+            )
+        )
+
+    await session.commit()
+    return await get_cart(session, user)
+
+
+async def update_cart_item(
+    session: AsyncSession,
+    user: User,
+    item_id: UUID,
+    payload: CartItemUpdate,
+) -> CartRead:
+    result = await session.exec(
+        select(CartItem).where(CartItem.id == item_id, CartItem.user_id == user.id)
+    )
+    cart_item = result.first()
+    if cart_item is None:
+        raise NotFoundError("Cart item not found.", code="cart_item_not_found")
+
+    cart_item.quantity = payload.quantity
+    session.add(cart_item)
+    await session.commit()
+    return await get_cart(session, user)
+
+
+async def remove_cart_item(session: AsyncSession, user: User, item_id: UUID) -> CartRead:
+    result = await session.exec(
+        select(CartItem).where(CartItem.id == item_id, CartItem.user_id == user.id)
+    )
+    cart_item = result.first()
+    if cart_item is None:
+        raise NotFoundError("Cart item not found.", code="cart_item_not_found")
+
+    await session.delete(cart_item)
+    await session.commit()
+    return await get_cart(session, user)
+
+
+async def clear_cart(session: AsyncSession, user: User) -> CartRead:
+    await session.exec(delete(CartItem).where(CartItem.user_id == user.id))
+    await session.commit()
+    return await get_cart(session, user)

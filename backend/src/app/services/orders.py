@@ -1,0 +1,318 @@
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from sqlmodel import delete, select, update
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.config import settings
+from app.exceptions import BadRequestError, ConflictError, GuardrailError, NotFoundError
+from app.models import (
+    CartItem,
+    Dish,
+    Order,
+    OrderConfirmation,
+    OrderItem,
+    OrderStatus,
+    Restaurant,
+    User,
+    utc_now,
+)
+from app.schemas import CartItemRead, OrderItemRead, OrderPreviewRead, OrderRead, PlaceOrderRequest
+from app.services.cart import _load_cart_rows
+from app.services.guardrails import ensure_restaurant_open, estimate_eta_mins, validate_dish_for_user
+
+STAGE_THRESHOLDS_SECONDS: tuple[tuple[int, OrderStatus], ...] = (
+    (180, OrderStatus.DELIVERED),
+    (120, OrderStatus.OUT_FOR_DELIVERY),
+    (60, OrderStatus.PREPARING),
+    (30, OrderStatus.ACCEPTED),
+    (0, OrderStatus.PLACED),
+)
+
+CANCELLABLE_STATUSES: set[OrderStatus] = {OrderStatus.PLACED, OrderStatus.ACCEPTED}
+
+
+def _ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def compute_order_status(order: Order, now: datetime | None = None) -> OrderStatus:
+    if order.cancelled_at is not None or order.status == OrderStatus.CANCELLED:
+        return OrderStatus.CANCELLED
+    current = _ensure_utc(now or utc_now())
+    elapsed_seconds = max(0.0, (current - _ensure_utc(order.created_at)).total_seconds())
+    for threshold, status in STAGE_THRESHOLDS_SECONDS:
+        if elapsed_seconds >= threshold:
+            return status
+    return OrderStatus.PLACED
+
+
+def compute_cart_hash(restaurant_id: str, rows: list[tuple[CartItem, Dish, Restaurant]]) -> str:
+    canonical_items = sorted(
+        (
+            {
+                "dish_id": dish.id,
+                "quantity": cart_item.quantity,
+                "unit_price": dish.price,
+            }
+            for cart_item, dish, _ in rows
+        ),
+        key=lambda item: item["dish_id"],
+    )
+    payload = json.dumps(
+        {"restaurant_id": restaurant_id, "items": canonical_items},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _serialize_cart_lines(
+    rows: list[tuple[CartItem, Dish, Restaurant]],
+) -> tuple[list[CartItemRead], int, int]:
+    items: list[CartItemRead] = []
+    total_amount = 0
+    max_prep = 0
+    for cart_item, dish, _ in rows:
+        line_total = dish.price * cart_item.quantity
+        total_amount += line_total
+        max_prep = max(max_prep, dish.prep_minutes)
+        items.append(
+            CartItemRead(
+                id=cart_item.id,
+                restaurant_id=cart_item.restaurant_id,
+                dish_id=dish.id,
+                dish_name=dish.name,
+                veg_type=dish.veg_type,
+                jain_friendly=dish.jain_friendly,
+                spice_level=dish.spice_level,
+                allergens=dish.allergens,
+                unit_price=dish.price,
+                quantity=cart_item.quantity,
+                line_total=line_total,
+            )
+        )
+    return items, total_amount, max_prep
+
+
+async def _build_order_read(
+    session: AsyncSession,
+    order: Order,
+    restaurant_name: str | None = None,
+    items: list[OrderItem] | None = None,
+) -> OrderRead:
+    if restaurant_name is None:
+        restaurant = await session.get(Restaurant, order.restaurant_id)
+        restaurant_name = restaurant.name if restaurant is not None else order.restaurant_id
+    if items is None:
+        items = list(
+            (await session.exec(select(OrderItem).where(OrderItem.order_id == order.id))).all()
+        )
+    return OrderRead(
+        id=order.id,
+        restaurant_id=order.restaurant_id,
+        restaurant_name=restaurant_name,
+        status=compute_order_status(order),
+        total_amount=order.total_amount,
+        eta_mins=order.eta_mins,
+        cancelled_at=order.cancelled_at,
+        created_at=order.created_at,
+        items=[
+            OrderItemRead(
+                id=item.id,
+                dish_id=item.dish_id,
+                dish_name=item.dish_name,
+                unit_price=item.unit_price,
+                quantity=item.quantity,
+                line_total=item.unit_price * item.quantity,
+            )
+            for item in items
+        ],
+    )
+
+
+async def preview_order(session: AsyncSession, user: User) -> OrderPreviewRead:
+    rows = await _load_cart_rows(session, user.id)
+    if not rows:
+        raise BadRequestError("Your cart is empty.", code="empty_cart")
+
+    restaurant = rows[0][2]
+    ensure_restaurant_open(restaurant)
+    for _, dish, _ in rows:
+        validate_dish_for_user(user, dish)
+
+    items, total_amount, max_prep = _serialize_cart_lines(rows)
+    eta_mins = estimate_eta_mins(user, restaurant, max_prep)
+    cart_hash = compute_cart_hash(restaurant.id, rows)
+    requires_high_value = total_amount > settings.high_value_threshold
+    expires_at = utc_now() + timedelta(minutes=settings.confirmation_ttl_minutes)
+
+    confirmation = OrderConfirmation(
+        user_id=user.id,
+        restaurant_id=restaurant.id,
+        cart_hash=cart_hash,
+        total_amount=total_amount,
+        requires_high_value_confirm=requires_high_value,
+        expires_at=expires_at,
+    )
+    session.add(confirmation)
+    await session.commit()
+    await session.refresh(confirmation)
+
+    return OrderPreviewRead(
+        confirmation_id=confirmation.id,
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.name,
+        items=items,
+        total_amount=total_amount,
+        eta_mins=eta_mins,
+        requires_high_value_confirm=requires_high_value,
+        expires_at=confirmation.expires_at,
+    )
+
+
+async def place_order(
+    session: AsyncSession,
+    user: User,
+    payload: PlaceOrderRequest,
+) -> OrderRead:
+    now = utc_now()
+    result = await session.exec(
+        select(OrderConfirmation).where(
+            OrderConfirmation.id == payload.confirmation_id,
+            OrderConfirmation.user_id == user.id,
+        )
+    )
+    confirmation = result.first()
+    if confirmation is None:
+        raise NotFoundError("Invalid confirmation id.", code="invalid_confirmation")
+    if confirmation.used_at is not None:
+        raise ConflictError("Confirmation id has already been used.", code="confirmation_used")
+    if _ensure_utc(confirmation.expires_at) <= now:
+        raise ConflictError("Confirmation id has expired. Please preview your order again.", code="confirmation_expired")
+
+    rows = await _load_cart_rows(session, user.id)
+    if not rows:
+        raise BadRequestError("Your cart is empty.", code="empty_cart")
+
+    restaurant = rows[0][2]
+    ensure_restaurant_open(restaurant)
+    for _, dish, _ in rows:
+        validate_dish_for_user(user, dish)
+
+    current_hash = compute_cart_hash(restaurant.id, rows)
+    if current_hash != confirmation.cart_hash or restaurant.id != confirmation.restaurant_id:
+        raise ConflictError(
+            "Your cart changed after preview. Please preview your order again.",
+            code="cart_changed",
+        )
+
+    _, total_amount, max_prep = _serialize_cart_lines(rows)
+    if (confirmation.requires_high_value_confirm or total_amount > settings.high_value_threshold) and not payload.confirm_high_value:
+        raise GuardrailError(
+            f"Order total ₹{total_amount} exceeds ₹{settings.high_value_threshold}. "
+            "Explicit re-confirmation (confirm_high_value=true) is required.",
+            code="high_value_confirmation_required",
+        )
+
+    # Atomically consume the confirmation id to prevent concurrent double-spend.
+    claim_stmt = (
+        update(OrderConfirmation)
+        .where(
+            OrderConfirmation.id == confirmation.id,
+            OrderConfirmation.user_id == user.id,
+            OrderConfirmation.used_at.is_(None),
+            OrderConfirmation.expires_at > now,
+        )
+        .values(used_at=now)
+    )
+    claim_result = await session.exec(claim_stmt)
+    if claim_result.rowcount != 1:
+        await session.rollback()
+        raise ConflictError(
+            "Confirmation id is no longer valid.",
+            code="confirmation_unavailable",
+        )
+
+    order = Order(
+        user_id=user.id,
+        restaurant_id=restaurant.id,
+        status=OrderStatus.PLACED,
+        total_amount=total_amount,
+        eta_mins=estimate_eta_mins(user, restaurant, max_prep),
+        created_at=now,
+    )
+    session.add(order)
+    await session.flush()
+
+    order_items: list[OrderItem] = []
+    for cart_item, dish, _ in rows:
+        order_item = OrderItem(
+            order_id=order.id,
+            dish_id=dish.id,
+            dish_name=dish.name,
+            unit_price=dish.price,
+            quantity=cart_item.quantity,
+        )
+        order_items.append(order_item)
+        session.add(order_item)
+
+    await session.exec(delete(CartItem).where(CartItem.user_id == user.id))
+    await session.commit()
+    await session.refresh(order)
+
+    return await _build_order_read(
+        session,
+        order,
+        restaurant_name=restaurant.name,
+        items=order_items,
+    )
+
+
+async def list_orders(session: AsyncSession, user: User) -> list[OrderRead]:
+    stmt = (
+        select(Order)
+        .where(Order.user_id == user.id)
+        .order_by(Order.created_at.desc())
+    )
+    orders = list((await session.exec(stmt)).all())
+    return [await _build_order_read(session, order) for order in orders]
+
+
+async def get_order(session: AsyncSession, user: User, order_id: UUID) -> OrderRead:
+    result = await session.exec(
+        select(Order).where(Order.id == order_id, Order.user_id == user.id)
+    )
+    order = result.first()
+    if order is None:
+        raise NotFoundError("Order not found.", code="order_not_found")
+    return await _build_order_read(session, order)
+
+
+async def cancel_order(session: AsyncSession, user: User, order_id: UUID) -> OrderRead:
+    result = await session.exec(
+        select(Order).where(Order.id == order_id, Order.user_id == user.id)
+    )
+    order = result.first()
+    if order is None:
+        raise NotFoundError("Order not found.", code="order_not_found")
+
+    current_status = compute_order_status(order)
+    if current_status == OrderStatus.CANCELLED:
+        raise ConflictError("Order is already cancelled.", code="already_cancelled")
+    if current_status not in CANCELLABLE_STATUSES:
+        raise ConflictError(
+            f"Cannot cancel order in {current_status.value} stage.",
+            code="cannot_cancel",
+        )
+
+    order.status = OrderStatus.CANCELLED
+    order.cancelled_at = utc_now()
+    session.add(order)
+    await session.commit()
+    await session.refresh(order)
+    return await _build_order_read(session, order)
