@@ -1,3 +1,5 @@
+import logging
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -13,15 +15,21 @@ from app.exceptions import (
     NotFoundError,
     UnauthorizedError,
 )
+from app.logging_config import configure_logging
 from app.routers import auth_router, cart_router, catalog_router, orders_router
+
+configure_logging()
+logger = logging.getLogger("app.http")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    logger.info("Starting Twiggy Commerce API")
     await init_db()
     try:
         yield
     finally:
+        logger.info("Shutting down Twiggy Commerce API")
         await engine.dispose()
 
 
@@ -36,8 +44,29 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        logger.exception("%s %s -> 500 (%.1fms)", request.method, request.url.path, elapsed_ms)
+        raise
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    logger.info(
+        "%s %s -> %d (%.1fms)",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+    )
+    return response
+
+
 @app.exception_handler(NotFoundError)
-async def _handle_not_found(_: Request, exc: NotFoundError) -> JSONResponse:
+async def _handle_not_found(request: Request, exc: NotFoundError) -> JSONResponse:
+    logger.warning("%s %s not_found [%s]: %s", request.method, request.url.path, exc.code, exc.message)
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,
         content={"detail": exc.message, "code": exc.code},
@@ -45,7 +74,8 @@ async def _handle_not_found(_: Request, exc: NotFoundError) -> JSONResponse:
 
 
 @app.exception_handler(ConflictError)
-async def _handle_conflict(_: Request, exc: ConflictError) -> JSONResponse:
+async def _handle_conflict(request: Request, exc: ConflictError) -> JSONResponse:
+    logger.warning("%s %s conflict [%s]: %s", request.method, request.url.path, exc.code, exc.message)
     return JSONResponse(
         status_code=status.HTTP_409_CONFLICT,
         content={"detail": exc.message, "code": exc.code},
@@ -53,7 +83,8 @@ async def _handle_conflict(_: Request, exc: ConflictError) -> JSONResponse:
 
 
 @app.exception_handler(GuardrailError)
-async def _handle_guardrail(_: Request, exc: GuardrailError) -> JSONResponse:
+async def _handle_guardrail(request: Request, exc: GuardrailError) -> JSONResponse:
+    logger.warning("%s %s guardrail [%s]: %s", request.method, request.url.path, exc.code, exc.message)
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": exc.message, "code": exc.code},
@@ -61,7 +92,8 @@ async def _handle_guardrail(_: Request, exc: GuardrailError) -> JSONResponse:
 
 
 @app.exception_handler(UnauthorizedError)
-async def _handle_unauthorized(_: Request, exc: UnauthorizedError) -> JSONResponse:
+async def _handle_unauthorized(request: Request, exc: UnauthorizedError) -> JSONResponse:
+    logger.warning("%s %s unauthorized [%s]: %s", request.method, request.url.path, exc.code, exc.message)
     return JSONResponse(
         status_code=status.HTTP_401_UNAUTHORIZED,
         content={"detail": exc.message, "code": exc.code},
@@ -69,7 +101,8 @@ async def _handle_unauthorized(_: Request, exc: UnauthorizedError) -> JSONRespon
 
 
 @app.exception_handler(BadRequestError)
-async def _handle_bad_request(_: Request, exc: BadRequestError) -> JSONResponse:
+async def _handle_bad_request(request: Request, exc: BadRequestError) -> JSONResponse:
+    logger.warning("%s %s bad_request [%s]: %s", request.method, request.url.path, exc.code, exc.message)
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
         content={"detail": exc.message, "code": exc.code},

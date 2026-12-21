@@ -1,3 +1,4 @@
+import logging
 import secrets
 from uuid import UUID, uuid4
 
@@ -9,6 +10,8 @@ from app.models import User
 from app.schemas import EvalTokenRequest, LoginRequest, SignupRequest, UpdateProfileRequest
 from app.security import create_access_token, hash_password, verify_password
 from app.services.guardrails import resolve_city_coords
+
+logger = logging.getLogger("app.auth")
 
 
 async def get_user_by_id(session: AsyncSession, user_id: UUID) -> User:
@@ -39,6 +42,7 @@ async def signup_user(session: AsyncSession, payload: SignupRequest) -> tuple[Us
     session.add(user)
     await session.commit()
     await session.refresh(user)
+    logger.info("User signed up: id=%s city=%s diet=%s", user.id, user.city, user.diet.value)
     return user, create_access_token(user.id)
 
 
@@ -46,7 +50,9 @@ async def authenticate_user(session: AsyncSession, payload: LoginRequest) -> tup
     result = await session.exec(select(User).where(User.email == payload.email))
     user = result.first()
     if user is None or not verify_password(payload.password, user.password_hash):
+        logger.warning("Failed login attempt for email=%s", payload.email)
         raise UnauthorizedError("Invalid email or password.")
+    logger.info("User logged in: id=%s", user.id)
     return user, create_access_token(user.id)
 
 
@@ -68,6 +74,14 @@ async def create_eval_user(session: AsyncSession, payload: EvalTokenRequest) -> 
     session.add(user)
     await session.commit()
     await session.refresh(user)
+    logger.info(
+        "Created eval user: id=%s city=%s diet=%s allergens=%s budget=%d",
+        user.id,
+        user.city,
+        user.diet.value,
+        user.allergens,
+        user.default_budget,
+    )
     return user, create_access_token(user.id)
 
 

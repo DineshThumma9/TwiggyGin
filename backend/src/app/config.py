@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     jwt_expire_hours: int = 24
     confirmation_ttl_minutes: int = 5
     high_value_threshold: int = 2000
+    log_level: str = "INFO"
+    log_file: Path = BACKEND_ROOT / "logs" / "twiggy.log"
 
 
 settings = Settings()

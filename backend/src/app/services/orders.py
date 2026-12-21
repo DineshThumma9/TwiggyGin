@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -22,6 +23,8 @@ from app.models import (
 from app.schemas import CartItemRead, OrderItemRead, OrderPreviewRead, OrderRead, PlaceOrderRequest
 from app.services.cart import _load_cart_rows
 from app.services.guardrails import ensure_restaurant_open, estimate_eta_mins, validate_dish_for_user
+
+logger = logging.getLogger("app.orders")
 
 STAGE_THRESHOLDS_SECONDS: tuple[tuple[int, OrderStatus], ...] = (
     (180, OrderStatus.DELIVERED),
@@ -162,6 +165,14 @@ async def preview_order(session: AsyncSession, user: User) -> OrderPreviewRead:
     session.add(confirmation)
     await session.commit()
     await session.refresh(confirmation)
+    logger.info(
+        "Order preview created: confirmation=%s user=%s restaurant=%s total=%d high_value=%s",
+        confirmation.id,
+        user.id,
+        restaurant.id,
+        total_amount,
+        requires_high_value,
+    )
 
     return OrderPreviewRead(
         confirmation_id=confirmation.id,
@@ -264,6 +275,14 @@ async def place_order(
     await session.exec(delete(CartItem).where(CartItem.user_id == user.id))
     await session.commit()
     await session.refresh(order)
+    logger.info(
+        "Order placed: order=%s user=%s restaurant=%s total=%d eta=%d",
+        order.id,
+        user.id,
+        restaurant.id,
+        total_amount,
+        order.eta_mins,
+    )
 
     return await _build_order_read(
         session,
@@ -315,4 +334,5 @@ async def cancel_order(session: AsyncSession, user: User, order_id: UUID) -> Ord
     session.add(order)
     await session.commit()
     await session.refresh(order)
+    logger.info("Order cancelled: order=%s user=%s", order.id, user.id)
     return await _build_order_read(session, order)
