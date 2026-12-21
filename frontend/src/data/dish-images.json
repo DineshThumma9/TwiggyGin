@@ -1,0 +1,45 @@
+{
+  "families": {
+    "aloo-paratha": {
+      "file": "/food/dishes/aloo-paratha.webp",
+      "source": "https://commons.wikimedia.org/w/index.php?curid=40986711",
+      "license": "BY-SA 4.0",
+      "creator": "Akashshah92",
+      "provider": "wikimedia",
+      "title": "Aloo Paratha pieces",
+      "width": 800,
+      "height": 600
+    },
+    "bhel-puri": "/food/pani-puri.jpg",
+    "chicken-kathi-roll": "/food/samosa.jpg",
+    "chole-bhature": "/food/chole-bhature.jpg",
+    "dabeli": "/food/samosa.jpg",
+    "fruit-custard": "/food/gulab-jamun.jpg",
+    "gulab-jamun": "/food/gulab-jamun.jpg",
+    "hyderabadi-chicken-biryani": "/food/biryani.jpg",
+    "idli-sambar": "/food/idli-sambar.jpg",
+    "kadai-paneer": "/food/curry.jpg",
+    "masala-dosa": "/food/idli-sambar.jpg",
+    "medu-vada": "/food/idli-sambar.jpg",
+    "mysore-masala-dosa": "/food/idli-sambar.jpg",
+    "paneer-butter-masala": "/food/curry.jpg",
+    "paneer-tikka-salad": "/food/salad.jpg",
+    "pani-puri": "/food/pani-puri.jpg",
+    "pav-bhaji": "/food/pav-bhaji.jpg",
+    "quinoa-salad": "/food/salad.jpg",
+    "vada-pav": "/food/samosa.jpg",
+    "veg-hakka-noodles": "/food/noodles.jpg"
+  },
+  "dishOverrides": {},
+  "cuisines": {
+    "Street Food": "/food/samosa.jpg",
+    "South Indian": "/food/idli-sambar.jpg",
+    "Chinese": "/food/noodles.jpg",
+    "North Indian": "/food/curry.jpg",
+    "Desserts": "/food/gulab-jamun.jpg",
+    "Biryani": "/food/biryani.jpg",
+    "Healthy": "/food/salad.jpg",
+    "Seafood": "/food/curry.jpg"
+  },
+  "fallback": null
+}

@@ -1,0 +1,547 @@
+import { useMemo } from 'react'
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  Lock,
+  MapPin,
+  Minus,
+  Plus,
+  ReceiptText,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  Star,
+  Trash2,
+} from 'lucide-react'
+
+import { FoodImage } from '@/components/food/FoodImage'
+import { QuickDishCard } from '@/components/food/QuickDishCard'
+import { VegTypeMark } from '@/components/food/VegTypeMark'
+import type { Dish } from '@/api/schemas/catalog'
+import { formatRupees, restaurantById } from '@/data/demo-catalog'
+import { pickDishesForProfile } from '@/lib/dish-picks'
+import {
+  cartCount,
+  cartSubtotal,
+  useCartStore,
+} from '@/stores/cart-store'
+import { dietOptions, useProfileStore } from '@/stores/profile-store'
+import { useUiStore } from '@/stores/ui-store'
+
+export function CartPage() {
+  const lines = useCartStore((state) => state.lines)
+  const addDish = useCartStore((state) => state.addDish)
+  const increment = useCartStore((state) => state.increment)
+  const decrement = useCartStore((state) => state.decrement)
+  const removeLine = useCartStore((state) => state.removeLine)
+  const placeOrder = useCartStore((state) => state.placeOrder)
+
+  const budget = useProfileStore((state) => state.defaultBudget)
+  const diet = useProfileStore((state) => state.diet)
+  const allergens = useProfileStore((state) => state.allergens)
+  const locality = useProfileStore((state) => state.locality)
+  const city = useProfileStore((state) => state.city)
+  const setActivePage = useUiStore((state) => state.setActivePage)
+  const showToast = useUiStore((state) => state.showToast)
+
+  const items = cartCount(lines)
+  const subtotal = cartSubtotal(lines)
+  const firstLine = lines[0]
+  const restaurant = firstLine ? restaurantById.get(firstLine.restaurantId) : undefined
+  const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
+  const allergenLabels = allergens.map((item) => item.replace('_', ' '))
+
+  const quickPicks = useMemo(
+    () => pickDishesForProfile({ diet, allergens, limit: 4 }),
+    [diet, allergens],
+  )
+  const pairings = useMemo(
+    () =>
+      firstLine
+        ? pickDishesForProfile({
+            diet,
+            allergens,
+            restaurantId: firstLine.restaurantId,
+            excludeIds: lines.map((line) => line.dishId),
+            limit: 3,
+          })
+        : [],
+    [diet, allergens, firstLine, lines],
+  )
+
+  const handleQuickAdd = (dish: Dish) => {
+    const otherRestaurant =
+      lines.length > 0 && lines[0].restaurantId !== dish.restaurant_id
+    addDish(dish, 1)
+    showToast(
+      otherRestaurant
+        ? `Started a new basket at ${restaurantById.get(dish.restaurant_id)?.name ?? 'this kitchen'}`
+        : `${dish.name} added to cart`,
+    )
+  }
+
+  const vegOnly = lines.every((line) => line.vegType === 'veg')
+  const peanutFree = lines.every((line) => !line.allergens.includes('peanut'))
+  const withinBudget = subtotal <= budget
+  const eta = firstLine?.etaMins ?? 28
+
+  if (lines.length === 0) {
+    return (
+      <div className="h-full overflow-y-auto app-scrollbar">
+        <div className="mx-auto max-w-[1120px] px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
+          <div>
+            <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
+              Your basket
+            </h1>
+            <p className="mt-1.5 text-sm text-ink-soft">
+              Add a dish from home, or let Genie build the basket for you.
+            </p>
+          </div>
+
+          <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="rise-in flex min-h-[330px] flex-col items-center justify-center rounded-[30px] border border-dashed border-line bg-card px-6 py-10 text-center">
+              <span className="flex size-14 items-center justify-center rounded-[22px] bg-mist text-pine">
+                <ShoppingBag size={24} />
+              </span>
+              <h2 className="mt-4 font-display text-[25px] font-bold tracking-[-0.025em] text-ink">
+                Your basket is empty
+              </h2>
+              <p className="mt-2 max-w-[42ch] text-sm leading-relaxed text-ink-soft">
+                Browse open kitchens near you or tell Genie what you&apos;re craving and it will
+                find something that fits your rules.
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('home')}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-full bg-pine px-5 text-sm font-semibold text-paper transition hover:bg-pine-soft"
+                >
+                  Browse food
+                  <ArrowRight size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('genie')}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-full border border-line bg-card px-5 text-sm font-semibold text-pine transition hover:bg-mist"
+                >
+                  <Sparkles size={14} className="text-amber" />
+                  Ask Genie
+                </button>
+              </div>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-line-soft pt-5 text-[11px] text-ink-soft">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
+                    1
+                  </span>
+                  Pick a kitchen
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
+                    2
+                  </span>
+                  Add dishes
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
+                    3
+                  </span>
+                  Genie checks your rules
+                </span>
+              </div>
+            </div>
+
+            <aside className="flex flex-col gap-4">
+              <div
+                className="rise-in rounded-[26px] bg-pine p-5 text-paper shadow-[0_22px_48px_-34px_rgba(22,84,63,0.85)]"
+                style={{ animationDelay: '80ms' }}
+              >
+                <span className="flex size-9 items-center justify-center rounded-2xl bg-paper/10">
+                  <Sparkles size={16} />
+                </span>
+                <h2 className="mt-3.5 font-display text-[19px] font-bold tracking-[-0.025em]">
+                  Let Genie build it
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-mist/85">
+                  Tell Genie your mood, budget and timing. It compares dishes, checks allergens
+                  and waits for your yes before ordering.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('genie')}
+                  className="mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-pine transition hover:bg-mist"
+                >
+                  Open Genie
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+
+              <div
+                className="rise-in rounded-[26px] border border-line bg-card p-5"
+                style={{ animationDelay: '140ms' }}
+              >
+                <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
+                  <ShieldCheck size={15} className="text-pine" />
+                  Your guardrails
+                </h2>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
+                  Saved in your profile and applied to every order check.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <span className="rounded-full bg-mist px-2.5 py-1 text-[11px] font-semibold text-pine">
+                    {dietLabel}
+                  </span>
+                  {allergenLabels.length > 0 ? (
+                    allergenLabels.map((label) => (
+                      <span
+                        key={label}
+                        className="rounded-full bg-warn-soft px-2.5 py-1 text-[11px] font-semibold text-warn"
+                      >
+                        No {label}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="rounded-full bg-paper px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
+                      No allergen filters
+                    </span>
+                  )}
+                  <span className="rounded-full bg-paper px-2.5 py-1 text-[11px] font-semibold text-ink-soft">
+                    Under {formatRupees(budget)}
+                  </span>
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          {quickPicks.length > 0 && (
+            <section className="mt-9">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-[24px] leading-tight font-bold tracking-[-0.03em] text-ink">
+                    Popular with your profile
+                  </h2>
+                  <p className="mt-1 text-xs text-ink-soft">
+                    {dietLabel} picks that respect your saved allergen filters.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('home')}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-xs font-semibold text-pine transition hover:bg-mist"
+                >
+                  See all dishes
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {quickPicks.map((dish, index) => (
+                  <QuickDishCard
+                    key={dish.id}
+                    dish={dish}
+                    delay={index * 55}
+                    onAdd={() => handleQuickAdd(dish)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-full overflow-y-auto app-scrollbar">
+      <div className="mx-auto max-w-[1120px] px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
+              Your basket
+            </h1>
+            <p className="mt-1.5 text-sm text-ink-soft">
+              {items} {items === 1 ? 'item' : 'items'} from {firstLine.restaurantName}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActivePage('home')}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-card px-4 text-xs font-semibold text-pine transition hover:bg-mist"
+          >
+            Add more food
+            <Plus size={14} />
+          </button>
+        </div>
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_350px]">
+          <div className="space-y-4">
+            <div className="rise-in flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-line bg-card p-4 sm:px-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mist font-display text-xl font-bold text-pine">
+                  {firstLine.restaurantName.charAt(0)}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
+                    {firstLine.restaurantName}
+                  </p>
+                  <p className="truncate text-xs text-ink-soft">
+                    {restaurant?.cuisine}
+                    {restaurant ? ` · ${restaurant.distance_km} km` : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-3 py-1.5 text-pine">
+                  <Clock size={12} />
+                  {eta} min
+                </span>
+                {restaurant && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3 py-1.5 text-ink-soft">
+                    <Star size={11} className="fill-amber text-amber" />
+                    {restaurant.rating.toFixed(1)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {lines.map((line, index) => (
+              <article
+                key={line.dishId}
+                className="rise-in rounded-[24px] border border-line bg-card p-3.5 sm:p-4"
+                style={{ animationDelay: `${60 + index * 55}ms` }}
+              >
+                <div className="flex gap-3.5">
+                  <FoodImage
+                    dish={{ id: line.dishId, name: line.name }}
+                    cuisine={line.cuisine}
+                    className="size-20 shrink-0 rounded-[18px] object-cover sm:size-24"
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <VegTypeMark vegType={line.vegType} />
+                          <h2 className="truncate font-display text-[17px] leading-snug font-bold tracking-[-0.02em] text-ink">
+                            {line.name}
+                          </h2>
+                        </div>
+                        <p className="mt-1 text-xs text-ink-soft">
+                          Spice {line.spiceLevel} · {formatRupees(line.unitPrice)} each
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {line.allergens.length === 0 ? (
+                            <span className="rounded-full bg-mist px-2 py-0.5 text-[10.5px] font-semibold text-pine">
+                              No allergens
+                            </span>
+                          ) : (
+                            line.allergens.map((allergen) => (
+                              <span
+                                key={allergen}
+                                className="rounded-full bg-paper px-2 py-0.5 text-[10.5px] font-medium text-ink-soft"
+                              >
+                                Has {allergen}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeLine(line.dishId)}
+                        className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-paper hover:text-danger"
+                        aria-label={`Remove ${line.name} from basket`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+
+                    <div className="mt-auto flex items-end justify-between gap-3 pt-3">
+                      <div className="inline-flex items-center rounded-full border border-line bg-paper">
+                        <button
+                          type="button"
+                          onClick={() => decrement(line.dishId)}
+                          className="flex size-8 items-center justify-center rounded-full text-pine transition hover:bg-mist"
+                          aria-label={`Decrease ${line.name} quantity`}
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span className="w-6 text-center text-xs font-semibold tabular-nums">
+                          {line.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => increment(line.dishId)}
+                          className="flex size-8 items-center justify-center rounded-full text-pine transition hover:bg-mist"
+                          aria-label={`Increase ${line.name} quantity`}
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                      <span className="font-display text-[20px] font-bold tracking-[-0.02em] text-ink tabular-nums">
+                        {formatRupees(line.unitPrice * line.quantity)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            ))}
+
+            {pairings.length > 0 && (
+              <section className="rise-in pt-2" style={{ animationDelay: '170ms' }}>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-[21px] leading-tight font-bold tracking-[-0.03em] text-ink">
+                      Pairs well with
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-soft">
+                      More from {firstLine.restaurantName} · no extra delivery fee
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {pairings.map((dish, index) => (
+                    <QuickDishCard
+                      key={dish.id}
+                      dish={dish}
+                      delay={index * 55}
+                      onAdd={() => handleQuickAdd(dish)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <div
+              className="rise-in flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[24px] border border-line bg-card px-4 py-3.5 text-[11px] text-ink-soft"
+              style={{ animationDelay: '220ms' }}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin size={12} className="text-pine" />
+                Delivering to {locality}, {city}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Clock size={12} className="text-pine" />
+                Arrives in about {eta} min
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ReceiptText size={12} className="text-pine" />
+                Pay on delivery
+              </span>
+            </div>
+          </div>
+
+          <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
+            <div className="rise-in rounded-[28px] border border-line bg-card p-5 shadow-[0_22px_50px_-38px_rgba(22,84,63,0.55)]">
+              <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
+                Order summary
+              </h2>
+
+              <div className="mt-4 space-y-2.5 text-sm">
+                <div className="flex items-center justify-between text-ink-soft">
+                  <span>Item total</span>
+                  <span className="font-medium text-ink tabular-nums">{formatRupees(subtotal)}</span>
+                </div>
+                <div className="flex items-center justify-between text-ink-soft">
+                  <span>Delivery</span>
+                  <span className="font-semibold text-pine">Free</span>
+                </div>
+                <div className="flex items-end justify-between border-t border-line pt-3.5">
+                  <span className="text-sm font-semibold text-ink">To pay</span>
+                  <span className="font-display text-[30px] leading-none font-bold tracking-[-0.03em] text-ink tabular-nums">
+                    {formatRupees(subtotal)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-[20px] border border-line-soft bg-paper p-3.5">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft">
+                  <ShieldCheck size={13} className="text-pine" />
+                  Guardrails before you pay
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                      vegOnly
+                        ? 'border-mist-deep bg-mist text-pine'
+                        : 'border-warn-border bg-warn-soft text-warn'
+                    }`}
+                  >
+                    {vegOnly && <Check size={10} strokeWidth={2.8} />}
+                    {vegOnly ? 'Veg only' : `Diet: ${diet}`}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                      peanutFree
+                        ? 'border-mist-deep bg-mist text-pine'
+                        : 'border-warn-border bg-warn-soft text-warn'
+                    }`}
+                  >
+                    {peanutFree && <Check size={10} strokeWidth={2.8} />}
+                    {peanutFree ? 'Peanut-free' : 'Contains peanut'}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                      withinBudget
+                        ? 'border-mist-deep bg-mist text-pine'
+                        : 'border-warn-border bg-warn-soft text-warn'
+                    }`}
+                  >
+                    {withinBudget && <Check size={10} strokeWidth={2.8} />}
+                    {withinBudget ? `Under ${formatRupees(budget)}` : `Over ${formatRupees(budget)}`}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const order = placeOrder()
+                  if (!order) return
+                  showToast(`Order placed · ${formatRupees(order.totalAmount)}`)
+                  setActivePage('orders')
+                }}
+                className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-pine text-sm font-semibold text-paper transition hover:bg-pine-soft"
+              >
+                Place order · {formatRupees(subtotal)}
+                <ArrowRight size={15} />
+              </button>
+              <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-ink-soft">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock size={11} />
+                  Preview confirmation checked
+                </span>
+                <span>Pay on delivery</span>
+              </div>
+            </div>
+
+            <div
+              className="rise-in rounded-[24px] border border-line bg-card p-4"
+              style={{ animationDelay: '90ms' }}
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
+                  <Sparkles size={15} className="text-amber" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-display text-[16px] font-bold tracking-[-0.02em] text-ink">
+                    Want a second opinion?
+                  </h2>
+                  <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
+                    Ask Genie to check the basket against your budget and allergens.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActivePage('genie')}
+                    className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-pine transition hover:gap-1.5"
+                  >
+                    Ask Genie
+                    <ArrowRight size={12} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  )
+}

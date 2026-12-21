@@ -10,7 +10,20 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <title>Twiggy Genie — Style Lab</title>
+    <title>Twiggy Genie — Order food with AI</title>
+    <script>
+      ;(function () {
+        try {
+          var raw = window.localStorage.getItem('twiggy-genie-theme')
+          var saved = raw ? JSON.parse(raw) : null
+          var theme =
+            (saved && saved.state && saved.state.theme) ||
+            (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          if (theme === 'dark') document.documentElement.classList.add('dark')
+          document.documentElement.style.colorScheme = theme
+        } catch (error) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
