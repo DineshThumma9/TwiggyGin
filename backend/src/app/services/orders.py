@@ -270,6 +270,7 @@ async def place_order(
             OrderConfirmation.expires_at > now,
         )
         .values(used_at=now)
+        .execution_options(synchronize_session=False)
     )
     claim_result = await session.exec(claim_stmt)
     if claim_result.rowcount != 1:
@@ -401,6 +402,7 @@ async def cancel_order(session: AsyncSession, user: User, order_id: UUID) -> Ord
             Order.created_at > cutoff,
         )
         .values(status=OrderStatus.CANCELLED, cancelled_at=now)
+        .execution_options(synchronize_session=False)
     )
     cancel_result = await session.exec(cancel_stmt)
     if cancel_result.rowcount != 1:

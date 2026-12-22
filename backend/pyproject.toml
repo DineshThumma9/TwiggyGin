@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "asyncpg>=0.32.0",
     "fastapi>=0.168.3",
+    "fastmcp>=4.2.11",
     "greenlet>=3.5.6",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.4",
@@ -24,3 +25,15 @@ app = "app:main"
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "aiosqlite>=0.22.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
