@@ -8,7 +8,6 @@ import {
   Clock,
   Flame,
   Lock,
-  Mic,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -435,13 +434,6 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
             aria-label="Message Genie"
             className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft/55"
           />
-          <button
-            type="button"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-card hover:text-pine"
-            aria-label="Use voice input"
-          >
-            <Mic size={16} />
-          </button>
           <button
             type="submit"
             disabled={!input.trim() || isThinking}

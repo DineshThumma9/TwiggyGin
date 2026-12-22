@@ -46,6 +46,7 @@ class OrderPreviewRead(SQLModel):
     total_amount: int
     eta_mins: int
     requires_high_value_confirm: bool
+    high_value_threshold: int
     expires_at: datetime
 
 
@@ -58,6 +59,9 @@ class OrderItemRead(SQLModel):
     id: UUID
     dish_id: str
     dish_name: str
+    veg_type: VegType
+    spice_level: int
+    allergens: list[str]
     unit_price: int
     quantity: int
     line_total: int
@@ -67,6 +71,7 @@ class OrderRead(SQLModel):
     id: UUID
     restaurant_id: str
     restaurant_name: str
+    restaurant_cuisine: str = ""
     status: OrderStatus
     total_amount: int
     eta_mins: int

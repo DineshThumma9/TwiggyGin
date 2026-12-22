@@ -1,4 +1,4 @@
-from sqlalchemy import func
+from sqlalchemy import String, cast, func, not_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -13,6 +13,25 @@ from app.services.guardrails import (
     haversine_km,
     resolve_city_coords,
 )
+
+
+def _allergen_contains(allergen: str):
+    # Allergens are stored as a normalized JSON array; match the quoted token so
+    # "egg" does not also match a longer allergen name.
+    return cast(Dish.allergens, String).like(f'%"{allergen}"%')
+
+
+def _diet_conditions(diet: DietType) -> list:
+    if diet == DietType.NONVEG:
+        return []
+    if diet == DietType.EGGETARIAN:
+        return [Dish.veg_type.in_((VegType.VEG, VegType.EGG))]
+    egg_free = not_(_allergen_contains("egg"))
+    if diet == DietType.VEG:
+        return [Dish.veg_type == VegType.VEG, egg_free]
+    if diet == DietType.JAIN:
+        return [Dish.jain_friendly.is_(True), Dish.veg_type == VegType.VEG, egg_free]
+    return []
 
 
 def _build_restaurant_read(
@@ -93,45 +112,57 @@ async def search_restaurants(
     if open_only:
         stmt = stmt.where(Restaurant.is_open.is_(True))
 
-    result = await session.exec(stmt)
-    restaurants = list(result.all())
-
-    if not restaurants:
-        return []
-
-    restaurant_ids = [r.id for r in restaurants]
-
-    # Pre-filter by dish-level criteria (diet or max_price) when requested.
+    # Push dish-level criteria into SQL as a restaurant-id subquery.
     if diet is not None or max_price is not None:
-        dish_stmt = select(Dish).where(Dish.restaurant_id.in_(restaurant_ids))
+        dish_stmt = select(Dish.restaurant_id)
         if max_price is not None:
             dish_stmt = dish_stmt.where(Dish.price <= max_price)
-        dishes = list((await session.exec(dish_stmt)).all())
-        matching_ids: set[str] = set()
-        for dish in dishes:
-            if diet is not None and not check_diet_allowed(diet, dish):
-                continue
-            matching_ids.add(dish.restaurant_id)
-        restaurants = [r for r in restaurants if r.id in matching_ids]
-        restaurant_ids = [r.id for r in restaurants]
+        if diet is not None:
+            for condition in _diet_conditions(diet):
+                dish_stmt = dish_stmt.where(condition)
+        stmt = stmt.where(Restaurant.id.in_(dish_stmt))
 
-    min_prep_map = await _get_min_prep_map(session, restaurant_ids)
-    items = [
+    # ETA depends on user coordinates, so only compute it in Python when the
+    # caller actually filters or sorts by it. Otherwise sort and paginate in SQL.
+    if max_eta_mins is not None or sort_by == "eta":
+        restaurants = list((await session.exec(stmt)).all())
+        if not restaurants:
+            return []
+        min_prep_map = await _get_min_prep_map(session, [r.id for r in restaurants])
+        items = [
+            _build_restaurant_read(r, user=user, min_prep_minutes=min_prep_map.get(r.id))
+            for r in restaurants
+        ]
+        if max_eta_mins is not None:
+            items = [
+                item for item in items if item.eta_mins is not None and item.eta_mins <= max_eta_mins
+            ]
+        if sort_by == "eta":
+            items.sort(
+                key=lambda item: (
+                    item.eta_mins if item.eta_mins is not None else 10_000,
+                    -item.rating,
+                )
+            )
+        elif sort_by == "price_band":
+            items.sort(key=lambda item: (item.price_band, -item.rating))
+        else:
+            items.sort(key=lambda item: (-item.rating, item.name))
+        return items[offset : offset + limit]
+
+    if sort_by == "price_band":
+        stmt = stmt.order_by(Restaurant.price_band, Restaurant.rating.desc(), Restaurant.id)
+    else:
+        stmt = stmt.order_by(Restaurant.rating.desc(), Restaurant.name, Restaurant.id)
+    stmt = stmt.limit(limit).offset(offset)
+    restaurants = list((await session.exec(stmt)).all())
+    if not restaurants:
+        return []
+    min_prep_map = await _get_min_prep_map(session, [r.id for r in restaurants])
+    return [
         _build_restaurant_read(r, user=user, min_prep_minutes=min_prep_map.get(r.id))
         for r in restaurants
     ]
-
-    if max_eta_mins is not None:
-        items = [item for item in items if item.eta_mins is not None and item.eta_mins <= max_eta_mins]
-
-    if sort_by == "eta":
-        items.sort(key=lambda item: (item.eta_mins if item.eta_mins is not None else 10_000, -item.rating))
-    elif sort_by == "price_band":
-        items.sort(key=lambda item: (item.price_band, -item.rating))
-    else:
-        items.sort(key=lambda item: (-item.rating, item.name))
-
-    return items[offset : offset + limit]
 
 
 async def get_restaurant(
@@ -258,50 +289,68 @@ async def search_dishes(
             | func.lower(Restaurant.name).like(pattern)
             | func.lower(Restaurant.cuisine).like(pattern)
         )
-
-    rows = list((await session.exec(stmt)).all())
+    if diet is not None:
+        for condition in _diet_conditions(diet):
+            stmt = stmt.where(condition)
     blocked_allergens = normalize_allergens(exclude_allergens)
+    for allergen in blocked_allergens:
+        stmt = stmt.where(not_(_allergen_contains(allergen)))
+
     ref_lat, ref_lng = (
         (user.lat, user.lng)
         if user is not None
         else resolve_city_coords(effective_city or "Bengaluru")
     )
 
-    items: list[CatalogDishRead] = []
-    for dish, restaurant in rows:
-        if diet is not None and not check_diet_allowed(diet, dish):
-            continue
-        if blocked_allergens and find_allergen_conflicts(blocked_allergens, dish.allergens):
-            continue
+    def to_read(dish: Dish, restaurant: Restaurant) -> CatalogDishRead:
         distance_km = haversine_km(ref_lat, ref_lng, restaurant.lat, restaurant.lng)
-        eta_mins = dish.prep_minutes + estimate_travel_mins(distance_km)
-        if max_eta_mins is not None and eta_mins > max_eta_mins:
-            continue
-        items.append(
-            CatalogDishRead(
-                id=dish.id,
-                restaurant_id=dish.restaurant_id,
-                name=dish.name,
-                veg_type=dish.veg_type,
-                jain_friendly=dish.jain_friendly,
-                spice_level=dish.spice_level,
-                allergens=dish.allergens,
-                price=dish.price,
-                prep_minutes=dish.prep_minutes,
-                rating=dish.rating,
-                eta_mins=eta_mins,
-                restaurant_name=restaurant.name,
-                restaurant_cuisine=restaurant.cuisine,
-                restaurant_city=restaurant.city,
-                restaurant_is_open=restaurant.is_open,
-            )
+        return CatalogDishRead(
+            id=dish.id,
+            restaurant_id=dish.restaurant_id,
+            name=dish.name,
+            veg_type=dish.veg_type,
+            jain_friendly=dish.jain_friendly,
+            spice_level=dish.spice_level,
+            allergens=dish.allergens,
+            price=dish.price,
+            prep_minutes=dish.prep_minutes,
+            rating=dish.rating,
+            eta_mins=dish.prep_minutes + estimate_travel_mins(distance_km),
+            restaurant_name=restaurant.name,
+            restaurant_cuisine=restaurant.cuisine,
+            restaurant_city=restaurant.city,
+            restaurant_is_open=restaurant.is_open,
         )
 
-    if sort_by == "price":
-        items.sort(key=lambda item: (item.price, -item.rating, item.name))
-    elif sort_by == "eta":
-        items.sort(key=lambda item: (item.eta_mins if item.eta_mins is not None else 10_000, -item.rating))
-    else:
-        items.sort(key=lambda item: (-item.rating, item.price, item.name))
+    # ETA depends on restaurant coordinates, so only compute it for every match
+    # when filtering/sorting by it; otherwise sort and paginate in SQL and
+    # compute ETA only for the returned page.
+    if max_eta_mins is not None or sort_by == "eta":
+        rows = list((await session.exec(stmt)).all())
+        items = [to_read(dish, restaurant) for dish, restaurant in rows]
+        if max_eta_mins is not None:
+            items = [
+                item
+                for item in items
+                if item.eta_mins is not None and item.eta_mins <= max_eta_mins
+            ]
+        if sort_by == "eta":
+            items.sort(
+                key=lambda item: (
+                    item.eta_mins if item.eta_mins is not None else 10_000,
+                    -item.rating,
+                )
+            )
+        elif sort_by == "price":
+            items.sort(key=lambda item: (item.price, -item.rating, item.name))
+        else:
+            items.sort(key=lambda item: (-item.rating, item.price, item.name))
+        return items[offset : offset + limit]
 
-    return items[offset : offset + limit]
+    if sort_by == "price":
+        stmt = stmt.order_by(Dish.price, Dish.rating.desc(), Dish.name, Dish.id)
+    else:
+        stmt = stmt.order_by(Dish.rating.desc(), Dish.price, Dish.name, Dish.id)
+    stmt = stmt.limit(limit).offset(offset)
+    rows = list((await session.exec(stmt)).all())
+    return [to_read(dish, restaurant) for dish, restaurant in rows]

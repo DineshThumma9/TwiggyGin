@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -26,28 +27,15 @@ async def _load_cart_rows(
     return list(rows.all())
 
 
-async def get_cart(session: AsyncSession, user: User) -> CartRead:
-    rows = await _load_cart_rows(session, user.id)
-    if not rows:
-        return CartRead(
-            restaurant_id=None,
-            restaurant_name=None,
-            items=[],
-            item_count=0,
-            total_amount=0,
-            eta_mins=None,
-        )
-
-    restaurant = rows[0][2]
+def _serialize_cart_lines(
+    rows: list[tuple[CartItem, Dish, Restaurant]],
+) -> tuple[list[CartItemRead], int, int]:
     items: list[CartItemRead] = []
     total_amount = 0
-    item_count = 0
     max_prep = 0
-
     for cart_item, dish, _ in rows:
         line_total = dish.price * cart_item.quantity
         total_amount += line_total
-        item_count += cart_item.quantity
         max_prep = max(max_prep, dish.prep_minutes)
         items.append(
             CartItemRead(
@@ -64,6 +52,24 @@ async def get_cart(session: AsyncSession, user: User) -> CartRead:
                 line_total=line_total,
             )
         )
+    return items, total_amount, max_prep
+
+
+async def get_cart(session: AsyncSession, user: User) -> CartRead:
+    rows = await _load_cart_rows(session, user.id)
+    if not rows:
+        return CartRead(
+            restaurant_id=None,
+            restaurant_name=None,
+            items=[],
+            item_count=0,
+            total_amount=0,
+            eta_mins=None,
+        )
+
+    restaurant = rows[0][2]
+    items, total_amount, max_prep = _serialize_cart_lines(rows)
+    item_count = sum(cart_item.quantity for cart_item, _, _ in rows)
 
     return CartRead(
         restaurant_id=restaurant.id,
@@ -76,6 +82,10 @@ async def get_cart(session: AsyncSession, user: User) -> CartRead:
 
 
 async def add_to_cart(session: AsyncSession, user: User, payload: CartItemAdd) -> CartRead:
+    # Serialize cart writes per user so concurrent requests cannot race past the
+    # one-restaurant and quantity checks.
+    await session.exec(select(User).where(User.id == user.id).with_for_update())
+
     dish = await session.get(Dish, payload.dish_id)
     if dish is None:
         raise NotFoundError(f"Dish {payload.dish_id} not found.", code="dish_not_found")
@@ -116,7 +126,14 @@ async def add_to_cart(session: AsyncSession, user: User, payload: CartItemAdd) -
             )
         )
 
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise ConflictError(
+            "Could not add this item to your cart. Please try again.",
+            code="cart_conflict",
+        ) from None
     return await get_cart(session, user)
 
 

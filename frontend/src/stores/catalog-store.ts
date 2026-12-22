@@ -25,6 +25,7 @@ interface CatalogState {
   dishes: CatalogDish[]
   restaurants: Restaurant[]
   featuredDish: CatalogDish | null
+  featuredCity: string | null
   isLoadingDishes: boolean
   isLoadingRestaurants: boolean
   error: string | null
@@ -66,6 +67,7 @@ export const useCatalogStore = create<CatalogState>()((set, get) => ({
   dishes: [],
   restaurants: [],
   featuredDish: null,
+  featuredCity: null,
   isLoadingDishes: false,
   isLoadingRestaurants: false,
   error: null,
@@ -79,15 +81,18 @@ export const useCatalogStore = create<CatalogState>()((set, get) => ({
   clearFilters: () => set({ query: '', activeFilters: [] }),
   fetchDishes: async (city) => {
     const requestId = ++dishRequestCounter
-    const { query, activeFilters, featuredDish } = get()
+    const { query, activeFilters, featuredDish, featuredCity } = get()
     const hasFilter = query.trim().length > 0 || activeFilters.length > 0
+    const cityChanged = featuredCity !== city
     set({ isLoadingDishes: true, error: null })
     try {
       const dishes = await searchDishes(buildDishParams(city, query, activeFilters))
       if (requestId !== dishRequestCounter) return
+      const shouldRefreshFeatured = !hasFilter || cityChanged || !featuredDish
       set({
         dishes,
-        featuredDish: !hasFilter ? (dishes[0] ?? null) : (featuredDish ?? dishes[0] ?? null),
+        featuredDish: shouldRefreshFeatured ? (dishes[0] ?? null) : featuredDish,
+        featuredCity: shouldRefreshFeatured ? city : featuredCity,
         isLoadingDishes: false,
       })
     } catch (error) {

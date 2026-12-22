@@ -48,6 +48,7 @@ export const orderPreviewSchema = z.object({
   total_amount: z.number().int().positive(),
   eta_mins: z.number().int().positive(),
   requires_high_value_confirm: z.boolean(),
+  high_value_threshold: z.number().int().positive(),
   expires_at: isoDateTimeSchema,
 })
 
@@ -60,6 +61,9 @@ export const orderItemSchema = z.object({
   id: uuidSchema,
   dish_id: z.string(),
   dish_name: z.string(),
+  veg_type: vegTypeSchema,
+  spice_level: z.number().int().min(0).max(5),
+  allergens: allergenListSchema,
   unit_price: z.number().int().positive(),
   quantity: z.number().int().positive(),
   line_total: z.number().int().positive(),
@@ -69,6 +73,7 @@ export const orderSchema = z.object({
   id: uuidSchema,
   restaurant_id: z.string(),
   restaurant_name: z.string(),
+  restaurant_cuisine: z.string().default(''),
   status: orderStatusSchema,
   total_amount: z.number().int().positive(),
   eta_mins: z.number().int().positive(),

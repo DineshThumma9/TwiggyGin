@@ -1,6 +1,8 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Check, Home, Mail, MapPin, ShieldCheck } from 'lucide-react'
 
+import { updateMe } from '@/api/endpoints/auth'
+import { isApiError } from '@/api/errors'
 import {
   AuthErrorBanner,
   AuthField,
@@ -10,33 +12,26 @@ import {
   PasswordField,
 } from '@/components/auth/AuthForm'
 import { AuthLayout } from '@/components/auth/AuthLayout'
-import { isApiError } from '@/api/errors'
-import { validateSignupInput, type SignupFieldErrors, type SignupFormValues } from '@/lib/auth-validation'
+import { formatRupees } from '@/lib/utils'
+import {
+  validateSignupInput,
+  type SignupFieldErrors,
+} from '@/lib/auth-validation'
 import { handleAppLinkClick, navigate } from '@/lib/navigation'
-import { formatRupees } from '@/data/demo-catalog'
+import { useAuthStore } from '@/stores/auth-store'
 import {
   allergenOptions,
   dietOptions,
   useProfileStore,
 } from '@/stores/profile-store'
-import { useAuthStore } from '@/stores/auth-store'
+import type { Allergen, DietType } from '@/api/schemas/common'
 import { cn } from '@/lib/utils'
 
 const cityOptions = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'].map(
   (city) => ({ value: city, label: city }),
 )
 
-function FormSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <div className="flex items-center gap-3">
-        <h2 className="text-xs font-semibold text-ink">{title}</h2>
-        <span aria-hidden="true" className="h-px flex-1 bg-line-soft" />
-      </div>
-      <div className="mt-3.5 space-y-4">{children}</div>
-    </section>
-  )
-}
+type SignupStep = 'account' | 'preferences'
 
 function PasswordStrength({ password }: { password: string }) {
   const meetsMinimum = password.length >= 8
@@ -89,63 +84,61 @@ export function SignupPage() {
   const status = useAuthStore((state) => state.status)
   const signUp = useAuthStore((state) => state.signUp)
 
-  const [values, setValues] = useState<SignupFormValues>(() => {
-    const profile = useProfileStore.getState()
-    const city = cityOptions.some((option) => option.value === profile.city)
-      ? profile.city
-      : 'Bengaluru'
-    return {
-      email: '',
-      password: '',
-      confirmPassword: '',
-      city,
-      address: '',
-      diet: profile.diet,
-      allergens: profile.allergens,
-      defaultBudget: profile.defaultBudget,
-    }
-  })
+  const [step, setStep] = useState<SignupStep>('account')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [errors, setErrors] = useState<SignupFieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
+  // Step 2: skippable preferences
+  const [city, setCity] = useState('Bengaluru')
+  const [address, setAddress] = useState('')
+  const [diet, setDiet] = useState<DietType>('veg')
+  const [allergens, setAllergens] = useState<Allergen[]>([])
+  const [defaultBudget, setDefaultBudget] = useState(500)
+
   useEffect(() => {
-    if (status === 'authenticated') navigate('/', { replace: true })
-  }, [status])
+    if (status === 'authenticated' && step === 'account') {
+      navigate('/', { replace: true })
+    }
+  }, [status, step])
 
   const clearError = (field: keyof SignupFieldErrors) => {
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }))
     if (formError) setFormError(null)
   }
 
-  const updateField = <Field extends keyof SignupFormValues>(
-    field: Field,
-    value: SignupFormValues[Field],
-  ) => {
-    setValues((current) => ({ ...current, [field]: value }))
+  const toggleAllergen = (allergen: Allergen) => {
+    setAllergens((current) =>
+      current.includes(allergen)
+        ? current.filter((item) => item !== allergen)
+        : [...current, allergen],
+    )
   }
 
-  const toggleAllergen = (allergen: SignupFormValues['allergens'][number]) => {
-    setValues((current) => ({
-      ...current,
-      allergens: current.allergens.includes(allergen)
-        ? current.allergens.filter((item) => item !== allergen)
-        : [...current.allergens, allergen],
-    }))
-  }
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleAccountSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setFormError(null)
 
-    const { data, errors: nextErrors } = validateSignupInput(values)
+    const { data, errors: nextErrors } = validateSignupInput({
+      email,
+      password,
+      confirmPassword,
+      city: 'Bengaluru',
+      address: '',
+      diet: 'veg',
+      allergens: [],
+      defaultBudget: 500,
+    })
     setErrors(nextErrors)
     if (!data) return
 
     setPending(true)
     try {
       await signUp(data)
-      navigate('/', { replace: true })
+      setStep('preferences')
     } catch (error) {
       if (isApiError(error) && error.code === 'email_exists') {
         setErrors({ email: error.message })
@@ -161,116 +154,79 @@ export function SignupPage() {
     }
   }
 
-  const selectedDiet = dietOptions.find((option) => option.id === values.diet)
+  const handlePreferencesSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError(null)
+    setPending(true)
+    try {
+      const updatedUser = await updateMe({
+        city,
+        address: address.trim(),
+        diet,
+        allergens,
+        default_budget: defaultBudget,
+      })
+      useProfileStore.getState().syncFromUser(updatedUser)
+      navigate('/', { replace: true })
+    } catch (error) {
+      setFormError(
+        isApiError(error)
+          ? error.message
+          : 'Could not save preferences. You can update them later in Profile.',
+      )
+    } finally {
+      setPending(false)
+    }
+  }
 
-  return (
-    <AuthLayout
-      panelTitle={
-        <>
-          Set your rules once.
-          <br />
-          Genie remembers.
-        </>
-      }
-      panelDescription="Create a profile for your city, diet, allergens and default budget. Every search, cart check and order uses those rules before anything is placed."
-    >
-      <div>
-        <h1 className="font-display text-[38px] leading-[0.98] font-bold tracking-[-0.04em] text-ink sm:text-[44px]">
-          Create your account.
-        </h1>
-        <p className="mt-3 max-w-[44ch] text-sm leading-relaxed text-ink-soft">
-          Tell Twiggy how you eat. You can change any of these later in Profile.
-        </p>
-      </div>
+  const selectedDiet = dietOptions.find((option) => option.id === diet)
 
-      <AuthFormCard>
-        <form onSubmit={handleSubmit} noValidate className="space-y-6">
-          {formError && <AuthErrorBanner message={formError} />}
+  if (step === 'preferences') {
+    return (
+      <AuthLayout
+        panelTitle={
+          <>
+            Set your rules once.
+            <br />
+            Genie remembers.
+          </>
+        }
+        panelDescription="Personalize your city, diet, allergens and default budget. Every search, cart check and order uses these rules — or skip and change them anytime in Profile."
+      >
+        <div>
+          <p className="text-xs font-semibold text-pine">Step 2 of 2 · Optional</p>
+          <h1 className="mt-1.5 font-display text-[38px] leading-[0.98] font-bold tracking-[-0.04em] text-ink sm:text-[44px]">
+            Food preferences
+          </h1>
+          <p className="mt-3 max-w-[44ch] text-sm leading-relaxed text-ink-soft">
+            Your account is ready. Set your delivery city and guardrails now, or skip for later.
+          </p>
+        </div>
 
-          <FormSection title="Account">
-            <AuthField
-              id="signup-email"
-              label="Email address"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="you@example.com"
-              icon={<Mail size={16} />}
-              value={values.email}
-              error={errors.email}
-              onChange={(event) => {
-                updateField('email', event.target.value)
-                clearError('email')
-              }}
-            />
+        <AuthFormCard>
+          <form onSubmit={handlePreferencesSubmit} noValidate className="space-y-5">
+            {formError && <AuthErrorBanner message={formError} />}
 
-            <div>
-              <PasswordField
-                id="signup-password"
-                label="Password"
-                hint="Minimum 8 characters"
-                autoComplete="new-password"
-                placeholder="Choose a password"
-                value={values.password}
-                error={errors.password}
-                onChange={(event) => {
-                  updateField('password', event.target.value)
-                  clearError('password')
-                  clearError('confirmPassword')
-                }}
-              />
-              <div className="mt-2">
-                <PasswordStrength password={values.password} />
-              </div>
-            </div>
-
-            <PasswordField
-              id="signup-confirm-password"
-              label="Confirm password"
-              autoComplete="new-password"
-              placeholder="Type it again"
-              value={values.confirmPassword}
-              error={errors.confirmPassword}
-              onChange={(event) => {
-                updateField('confirmPassword', event.target.value)
-                clearError('confirmPassword')
-              }}
-            />
-          </FormSection>
-
-          <FormSection title="Delivery">
             <AuthSelectField
-              id="signup-city"
+              id="prefs-city"
               label="City"
               icon={<MapPin size={16} />}
               options={cityOptions}
-              value={values.city}
-              error={errors.city}
-              onChange={(event) => {
-                updateField('city', event.target.value)
-                clearError('city')
-              }}
+              value={city}
+              onChange={(event) => setCity(event.target.value)}
             />
 
             <AuthField
-              id="signup-address"
+              id="prefs-address"
               label="Delivery address"
               hint="Optional"
               autoComplete="street-address"
               placeholder="Flat, street, landmark"
               icon={<Home size={16} />}
-              value={values.address}
-              error={errors.address}
-              onChange={(event) => {
-                updateField('address', event.target.value)
-                clearError('address')
-              }}
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
             />
-          </FormSection>
 
-          <FormSection title="Food rules">
             <div>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-xs font-semibold text-ink">Diet</span>
@@ -280,12 +236,12 @@ export function SignupPage() {
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Diet">
                 {dietOptions.map((option) => {
-                  const active = values.diet === option.id
+                  const active = diet === option.id
                   return (
                     <button
                       key={option.id}
                       type="button"
-                      onClick={() => updateField('diet', option.id)}
+                      onClick={() => setDiet(option.id)}
                       aria-pressed={active}
                       className={cn(
                         'rounded-2xl px-3 py-2.5 text-left transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine/35',
@@ -316,14 +272,12 @@ export function SignupPage() {
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-xs font-semibold text-ink">Allergens to avoid</span>
                 <span className="text-[11px] text-ink-soft">
-                  {values.allergens.length === 0
-                    ? 'None selected'
-                    : `${values.allergens.length} selected`}
+                  {allergens.length === 0 ? 'None selected' : `${allergens.length} selected`}
                 </span>
               </div>
               <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Allergens to avoid">
                 {allergenOptions.map((option) => {
-                  const active = values.allergens.includes(option.id)
+                  const active = allergens.includes(option.id)
                   return (
                     <button
                       key={option.id}
@@ -347,41 +301,132 @@ export function SignupPage() {
 
             <div>
               <div className="flex items-baseline justify-between gap-3">
-                <label htmlFor="signup-budget" className="text-xs font-semibold text-ink">
+                <label htmlFor="prefs-budget" className="text-xs font-semibold text-ink">
                   Default budget
                 </label>
                 <span className="font-display text-[17px] font-bold tracking-[-0.02em] text-pine tabular-nums">
-                  {formatRupees(values.defaultBudget)}
+                  {formatRupees(defaultBudget)}
                 </span>
               </div>
               <input
-                id="signup-budget"
+                id="prefs-budget"
                 type="range"
                 min={100}
                 max={1000}
                 step={50}
-                value={values.defaultBudget}
-                onChange={(event) => {
-                  updateField('defaultBudget', Number(event.target.value))
-                  clearError('default_budget')
-                }}
+                value={defaultBudget}
+                onChange={(event) => setDefaultBudget(Number(event.target.value))}
                 className="mt-2 w-full accent-pine"
               />
               <div className="mt-0.5 flex justify-between gap-2 text-[10.5px] text-ink-soft/80">
                 <span>₹100</span>
-                <span>Genie uses this when you don&apos;t mention a budget.</span>
+                <span>Used when you don&apos;t mention a budget.</span>
                 <span>₹1,000</span>
               </div>
             </div>
-          </FormSection>
 
-          <div className="space-y-3">
+            <div className="space-y-2.5 pt-1">
+              <AuthSubmitButton pending={pending}>
+                {pending ? 'Saving…' : 'Save & continue'}
+              </AuthSubmitButton>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => navigate('/', { replace: true })}
+                className="flex h-11 w-full items-center justify-center rounded-full bg-paper text-sm font-semibold text-ink-soft transition hover:bg-mist hover:text-pine disabled:opacity-60"
+              >
+                Skip for now
+              </button>
+            </div>
+          </form>
+        </AuthFormCard>
+      </AuthLayout>
+    )
+  }
+
+  return (
+    <AuthLayout
+      panelTitle={
+        <>
+          Set your rules once.
+          <br />
+          Genie remembers.
+        </>
+      }
+      panelDescription="Create a profile for your city, diet, allergens and default budget. Every search, cart check and order uses those rules before anything is placed."
+    >
+      <div>
+        <p className="text-xs font-semibold text-pine">Step 1 of 2</p>
+        <h1 className="mt-1.5 font-display text-[38px] leading-[0.98] font-bold tracking-[-0.04em] text-ink sm:text-[44px]">
+          Create your account.
+        </h1>
+        <p className="mt-3 max-w-[44ch] text-sm leading-relaxed text-ink-soft">
+          Just your email and password. You can set food preferences right after — or skip them.
+        </p>
+      </div>
+
+      <AuthFormCard>
+        <form onSubmit={handleAccountSubmit} noValidate className="space-y-5">
+          {formError && <AuthErrorBanner message={formError} />}
+
+          <AuthField
+            id="signup-email"
+            label="Email address"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="you@example.com"
+            icon={<Mail size={16} />}
+            value={email}
+            error={errors.email}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              clearError('email')
+            }}
+          />
+
+          <div>
+            <PasswordField
+              id="signup-password"
+              label="Password"
+              hint="Minimum 8 characters"
+              autoComplete="new-password"
+              placeholder="Choose a password"
+              value={password}
+              error={errors.password}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                clearError('password')
+                clearError('confirmPassword')
+              }}
+            />
+            <div className="mt-2">
+              <PasswordStrength password={password} />
+            </div>
+          </div>
+
+          <PasswordField
+            id="signup-confirm-password"
+            label="Confirm password"
+            autoComplete="new-password"
+            placeholder="Type it again"
+            value={confirmPassword}
+            error={errors.confirmPassword}
+            onChange={(event) => {
+              setConfirmPassword(event.target.value)
+              clearError('confirmPassword')
+            }}
+          />
+
+          <div className="space-y-3 pt-1">
             <AuthSubmitButton pending={pending}>
               {pending ? 'Creating account…' : 'Create account'}
             </AuthSubmitButton>
             <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-ink-soft">
               <ShieldCheck size={13} className="mt-px shrink-0 text-pine" />
-              Genie checks these rules on every search and never adds a dish with your allergens.
+              Next you can set city, diet and allergens — or skip straight to ordering.
             </p>
           </div>
         </form>

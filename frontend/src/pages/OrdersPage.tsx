@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   Check,
@@ -15,17 +15,12 @@ import {
 import { FoodImage } from '@/components/food/FoodImage'
 import { VegTypeMark } from '@/components/food/VegTypeMark'
 import type { OrderStatus } from '@/api/schemas/common'
-import type { Dish } from '@/api/schemas/catalog'
-import {
-  dishById,
-  formatRupees,
-  restaurantById,
-} from '@/data/demo-catalog'
+import type { CatalogDish } from '@/api/schemas/catalog'
 import { pickDishesForProfile } from '@/lib/dish-picks'
 import { useCartStore, type Order } from '@/stores/cart-store'
 import { dietOptions, useProfileStore } from '@/stores/profile-store'
 import { useUiStore } from '@/stores/ui-store'
-import { cn } from '@/lib/utils'
+import { cn, formatRupees } from '@/lib/utils'
 
 const stages: { id: OrderStatus; label: string }[] = [
   { id: 'PLACED', label: 'Placed' },
@@ -203,13 +198,32 @@ function OrderCard({ order, index, locality }: { order: Order; index: number; lo
   )
 }
 
-function QuickAddRow({ dish, onAdd }: { dish: Dish; onAdd: () => void }) {
-  const restaurant = restaurantById.get(dish.restaurant_id)
+function orderItemToCatalogDish(order: Order, item: Order['items'][number]): CatalogDish {
+  return {
+    id: item.dishId,
+    restaurant_id: order.restaurantId,
+    name: item.name,
+    veg_type: item.vegType,
+    jain_friendly: false,
+    spice_level: item.spiceLevel,
+    allergens: item.allergens,
+    price: item.unitPrice,
+    prep_minutes: 1,
+    rating: 0,
+    eta_mins: order.etaMins,
+    restaurant_name: order.restaurantName,
+    restaurant_cuisine: order.restaurantCuisine,
+    restaurant_city: '',
+    restaurant_is_open: true,
+  }
+}
+
+function QuickAddRow({ dish, onAdd }: { dish: CatalogDish; onAdd: () => void }) {
   return (
     <div className="flex items-center gap-3 rounded-[20px] bg-paper/80 p-2.5">
       <FoodImage
         dish={dish}
-        cuisine={restaurant?.cuisine}
+        cuisine={dish.restaurant_cuisine}
         className="size-12 shrink-0 rounded-[14px] object-cover"
       />
       <div className="min-w-0 flex-1">
@@ -218,7 +232,7 @@ function QuickAddRow({ dish, onAdd }: { dish: Dish; onAdd: () => void }) {
           <span className="truncate text-xs font-semibold text-ink">{dish.name}</span>
         </p>
         <p className="mt-0.5 truncate text-[11px] text-ink-soft">
-          {restaurant?.name} · {formatRupees(dish.price)}
+          {dish.restaurant_name} · {formatRupees(dish.price)}
         </p>
       </div>
       <button
@@ -262,10 +276,21 @@ export function OrdersPage() {
   }, [hasActiveOrder, fetchOrders])
 
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
-  const quickPicks = useMemo(
-    () => pickDishesForProfile({ diet, allergens, limit: 3 }),
-    [diet, allergens],
-  )
+  const [quickPicks, setQuickPicks] = useState<CatalogDish[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    pickDishesForProfile({ city, diet, allergens, limit: 3 })
+      .then((dishes) => {
+        if (!cancelled) setQuickPicks(dishes)
+      })
+      .catch(() => {
+        if (!cancelled) setQuickPicks([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [city, diet, allergens])
 
   const activeCount = orders.filter(
     (order) => order.status !== 'DELIVERED' && order.status !== 'CANCELLED',
@@ -276,25 +301,19 @@ export function OrdersPage() {
     .reduce((sum, order) => sum + order.totalAmount, 0)
 
   const latest = orders[0]
-  const latestDishes = latest
-    ? latest.items
-        .map((item) => ({ item, dish: dishById.get(item.dishId) }))
-        .filter((entry): entry is { item: Order['items'][number]; dish: Dish } =>
-          Boolean(entry.dish),
-        )
-    : []
-  const canReorder = latestDishes.length > 0 && latest?.status !== 'CANCELLED'
+  const latestItems = latest?.items ?? []
+  const canReorder = latestItems.length > 0 && latest?.status !== 'CANCELLED'
 
-  const handleQuickAdd = async (dish: Dish) => {
+  const handleQuickAdd = async (dish: CatalogDish) => {
     const result = await addDish(dish, 1)
     showToast(result.ok ? `${dish.name} added to cart` : (result.error ?? 'Could not add dish'))
   }
 
   const handleReorder = async () => {
-    if (!latest || latestDishes.length === 0) return
+    if (!latest || latestItems.length === 0) return
     await clearCart()
-    for (const entry of latestDishes) {
-      const result = await addDish(entry.dish, entry.item.quantity)
+    for (const item of latestItems) {
+      const result = await addDish(orderItemToCatalogDish(latest, item), item.quantity)
       if (!result.ok) {
         showToast(result.error ?? 'Could not restore basket')
         return
@@ -549,7 +568,7 @@ export function OrdersPage() {
                       Your last basket from {latest.restaurantName}.
                     </p>
                     <div className="mt-3.5 space-y-1.5 rounded-[18px] bg-paper/80 p-3">
-                      {latestDishes.map(({ item }) => (
+                      {latestItems.map((item) => (
                         <div
                           key={item.dishId}
                           className="flex items-center justify-between gap-2 text-[11px]"

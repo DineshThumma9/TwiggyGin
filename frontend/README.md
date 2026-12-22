@@ -1,8 +1,7 @@
 # Twiggy Genie · frontend
 
-A Vite + React + TypeScript front end for Twiggy's AI ordering agent. The app
-ships with a small demo slice of the real Twiggy dataset so the full ordering
-flow works without a backend: browse dishes, ask Genie, preview a basket, place
+A Vite + React + TypeScript front end for Twiggy's AI ordering agent. It talks
+to the Twiggy backend API to browse dishes, ask Genie, preview a basket, place
 an order and track it.
 
 ## Run
@@ -14,16 +13,12 @@ npm run build        # type-check + production build
 npm run lint         # oxlint
 ```
 
-The real app lives at `/`. The four exploratory visual directions remain
-available at `/style-lab`.
-
 ## Stack
 
 - React 19, TypeScript, Vite
 - Tailwind CSS v4 with semantic light/dark tokens in `src/index.css`
 - Zustand stores in `src/stores/` (UI, catalog, cart, profile, Genie, theme)
-- Radix primitives via `src/components/ui/`
-- Demo data in `src/data/demo-catalog.ts` (7 Bengaluru restaurants, 12 dishes)
+- Live catalog, cart, profile, and order APIs under `src/api/`
 
 ## Dish images
 
@@ -53,12 +48,14 @@ npm run images:fetch -- --only=pav-bhaji,gulab-jamun
 npm run images:fetch -- --contact-sheet
 ```
 
-The script reads the seed dataset read-only, searches Openverse (with Wikimedia
-Commons as a fallback), center-crops each photo to 4:3, converts it to WebP in
-`public/food/dishes/`, and records `source`, `license`, `creator` and `provider`
-metadata in the manifest. Downloads are cached under
+The script reads the seed dataset read-only, searches Wikimedia Commons
+(OpenSearch + batch image metadata, with polite API pacing and Wikimedia as the
+primary source), falls back to Openverse, center-crops each photo to 4:3,
+converts it to WebP in `public/food/dishes/`, and records `source`, `license`,
+`creator` and `provider` metadata in the manifest. Downloads are cached under
 `node_modules/.cache/twiggy-food-images/`; a generated contact sheet is written
-there too.
+there too. The manifest is saved after every family, so an interrupted run can
+simply be re-run to pick up where it stopped.
 
 Use `TWIGGY_DATASET_DIR=/path/to/twiggy_genie_v1` to point at another copy of
 the dataset.

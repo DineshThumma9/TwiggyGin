@@ -18,7 +18,7 @@ import { isApiError } from '@/api/errors'
 import type { CatalogDish, Dish } from '@/api/schemas/catalog'
 import type { Cart as ServerCart, Order as ServerOrder, OrderPreview } from '@/api/schemas/commerce'
 import type { Allergen, OrderStatus, VegType } from '@/api/schemas/common'
-import { dishById, restaurantById } from '@/data/demo-catalog'
+import { handleUnauthorized } from '@/lib/handle-unauthorized'
 import { getStoredToken } from '@/lib/token-storage'
 
 export interface CartLine {
@@ -31,6 +31,7 @@ export interface CartLine {
   unitPrice: number
   quantity: number
   vegType: VegType
+  jainFriendly: boolean
   spiceLevel: number
   allergens: Allergen[]
   etaMins: number
@@ -52,6 +53,7 @@ export interface Order {
   id: string
   restaurantId: string
   restaurantName: string
+  restaurantCuisine: string
   status: OrderStatus
   totalAmount: number
   etaMins: number
@@ -99,55 +101,51 @@ function createId() {
 function mapServerCart(cart: ServerCart): CartLine[] {
   const restaurantName = cart.restaurant_name ?? 'Twiggy kitchen'
   const etaMins = cart.eta_mins ?? 28
-  return cart.items.map((item) => {
-    const knownRestaurant = restaurantById.get(item.restaurant_id)
-    return {
-      itemId: item.id,
-      dishId: item.dish_id,
-      name: item.dish_name,
-      restaurantId: item.restaurant_id,
-      restaurantName,
-      cuisine: knownRestaurant?.cuisine ?? '',
-      unitPrice: item.unit_price,
-      quantity: item.quantity,
-      vegType: item.veg_type,
-      spiceLevel: item.spice_level,
-      allergens: item.allergens,
-      etaMins,
-    }
-  })
+  return cart.items.map((item) => ({
+    itemId: item.id,
+    dishId: item.dish_id,
+    name: item.dish_name,
+    restaurantId: item.restaurant_id,
+    restaurantName,
+    cuisine: '',
+    unitPrice: item.unit_price,
+    quantity: item.quantity,
+    vegType: item.veg_type,
+    jainFriendly: item.jain_friendly,
+    spiceLevel: item.spice_level,
+    allergens: item.allergens,
+    etaMins,
+  }))
 }
 
 function mapServerOrder(order: ServerOrder): Order {
-  const knownRestaurant = restaurantById.get(order.restaurant_id)
   return {
     id: order.id,
     restaurantId: order.restaurant_id,
     restaurantName: order.restaurant_name,
+    restaurantCuisine: order.restaurant_cuisine,
     status: order.status,
     totalAmount: order.total_amount,
     etaMins: order.eta_mins,
     createdAt: order.created_at,
     cancelledAt: order.cancelled_at,
-    items: order.items.map((item) => {
-      const knownDish = dishById.get(item.dish_id)
-      return {
-        dishId: item.dish_id,
-        name: item.dish_name,
-        unitPrice: item.unit_price,
-        quantity: item.quantity,
-        lineTotal: item.line_total,
-        vegType: knownDish?.veg_type ?? 'veg',
-        spiceLevel: knownDish?.spice_level ?? 2,
-        allergens: knownDish?.allergens ?? [],
-        cuisine: knownRestaurant?.cuisine ?? '',
-      }
-    }),
+    items: order.items.map((item) => ({
+      dishId: item.dish_id,
+      name: item.dish_name,
+      unitPrice: item.unit_price,
+      quantity: item.quantity,
+      lineTotal: item.line_total,
+      vegType: item.veg_type,
+      spiceLevel: item.spice_level,
+      allergens: item.allergens,
+      cuisine: order.restaurant_cuisine,
+    })),
   }
 }
 
-function toActionError(error: unknown, fallback: string): ActionResult {
+async function toActionError(error: unknown, fallback: string): Promise<ActionResult> {
   if (isApiError(error)) {
+    if (error.status === 401) await handleUnauthorized()
     return { ok: false, error: error.message, code: error.code }
   }
   return { ok: false, error: fallback }
@@ -170,6 +168,10 @@ export const useCartStore = create<CartState>()(
           const cart = await apiGetCart()
           set({ lines: mapServerCart(cart), isLoadingCart: false })
         } catch (error) {
+          if (isApiError(error) && error.status === 401) {
+            await handleUnauthorized()
+            return
+          }
           set({
             isLoadingCart: false,
             lastError: isApiError(error) ? error.message : 'Could not load cart.',
@@ -182,7 +184,11 @@ export const useCartStore = create<CartState>()(
         try {
           const orders = await apiListOrders()
           set({ orders: orders.map(mapServerOrder), isLoadingOrders: false })
-        } catch {
+        } catch (error) {
+          if (isApiError(error) && error.status === 401) {
+            await handleUnauthorized()
+            return
+          }
           set({ isLoadingOrders: false })
         }
       },
@@ -208,22 +214,16 @@ export const useCartStore = create<CartState>()(
             set({ lines: mapServerCart(cart), preview: null })
             return { ok: true }
           } catch (error) {
-            const result = toActionError(error, 'Could not add dish to cart.')
+            const result = await toActionError(error, 'Could not add dish to cart.')
             set({ lastError: result.error ?? null })
             return result
           }
         }
 
         set((state) => {
-          const restaurant = restaurantById.get(dish.restaurant_id)
           const restaurantName =
-            ('restaurant_name' in dish ? dish.restaurant_name : undefined) ??
-            restaurant?.name ??
-            'Twiggy kitchen'
-          const cuisine =
-            ('restaurant_cuisine' in dish ? dish.restaurant_cuisine : undefined) ??
-            restaurant?.cuisine ??
-            ''
+            ('restaurant_name' in dish ? dish.restaurant_name : undefined) ?? 'Twiggy kitchen'
+          const cuisine = ('restaurant_cuisine' in dish ? dish.restaurant_cuisine : undefined) ?? ''
           const existing = state.lines.find((line) => line.dishId === dish.id)
           if (existing) {
             return {
@@ -244,9 +244,10 @@ export const useCartStore = create<CartState>()(
             unitPrice: dish.price,
             quantity,
             vegType: dish.veg_type,
+            jainFriendly: dish.jain_friendly,
             spiceLevel: dish.spice_level,
             allergens: dish.allergens,
-            etaMins: dish.eta_mins ?? restaurant?.eta_mins ?? 28,
+            etaMins: dish.eta_mins ?? 28,
           }
           const otherRestaurant =
             state.lines.length > 0 && state.lines[0].restaurantId !== dish.restaurant_id
@@ -265,7 +266,7 @@ export const useCartStore = create<CartState>()(
             set({ lines: mapServerCart(cart), preview: null })
             return { ok: true }
           } catch (error) {
-            const result = toActionError(error, 'Could not update quantity.')
+            const result = await toActionError(error, 'Could not update quantity.')
             set({ lastError: result.error ?? null })
             return result
           }
@@ -293,7 +294,7 @@ export const useCartStore = create<CartState>()(
             set({ lines: mapServerCart(cart), preview: null })
             return { ok: true }
           } catch (error) {
-            const result = toActionError(error, 'Could not update quantity.')
+            const result = await toActionError(error, 'Could not update quantity.')
             set({ lastError: result.error ?? null })
             return result
           }
@@ -319,7 +320,7 @@ export const useCartStore = create<CartState>()(
             set({ lines: mapServerCart(cart), preview: null })
             return { ok: true }
           } catch (error) {
-            const result = toActionError(error, 'Could not remove item.')
+            const result = await toActionError(error, 'Could not remove item.')
             set({ lastError: result.error ?? null })
             return result
           }
@@ -338,7 +339,7 @@ export const useCartStore = create<CartState>()(
             set({ lines: mapServerCart(cart), preview: null, lastError: null })
             return { ok: true }
           } catch (error) {
-            return toActionError(error, 'Could not clear cart.')
+            return await toActionError(error, 'Could not clear cart.')
           }
         }
         set({ lines: [], preview: null, lastError: null })
@@ -354,7 +355,7 @@ export const useCartStore = create<CartState>()(
           set({ preview, isSubmitting: false })
           return { ok: true, preview }
         } catch (error) {
-          const result = toActionError(error, 'Could not preview order.')
+          const result = await toActionError(error, 'Could not preview order.')
           set({ isSubmitting: false, lastError: result.error ?? null })
           return result
         }
@@ -380,7 +381,7 @@ export const useCartStore = create<CartState>()(
           }))
           return { ok: true, order }
         } catch (error) {
-          const result = toActionError(error, 'Could not place order.')
+          const result = await toActionError(error, 'Could not place order.')
           set({ isSubmitting: false, lastError: result.error ?? null })
           return result
         }
@@ -394,6 +395,7 @@ export const useCartStore = create<CartState>()(
           id: createId(),
           restaurantId: first.restaurantId,
           restaurantName: first.restaurantName,
+          restaurantCuisine: first.cuisine,
           status: 'PLACED',
           totalAmount,
           etaMins: Math.max(...lines.map((line) => line.etaMins)),
@@ -423,7 +425,7 @@ export const useCartStore = create<CartState>()(
             }))
             return { ok: true }
           } catch (error) {
-            return toActionError(error, 'Could not cancel order.')
+            return await toActionError(error, 'Could not cancel order.')
           }
         }
         set((state) => ({

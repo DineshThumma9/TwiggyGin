@@ -20,8 +20,10 @@ class Settings(BaseSettings):
     jwt_expire_hours: int = 24
     confirmation_ttl_minutes: int = 5
     high_value_threshold: int = 2000
+    enable_eval_auth: bool = False
     log_level: str = "INFO"
     log_file: Path = BACKEND_ROOT / "logs" / "twiggy.log"
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 
 settings = Settings()

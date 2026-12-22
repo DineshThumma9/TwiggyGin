@@ -6,7 +6,6 @@ import {
   Clock,
   Flame,
   MapPin,
-  Mic,
   Minus,
   Plus,
   Search,
@@ -24,10 +23,7 @@ import { catalogFilters, useCatalogStore } from '@/stores/catalog-store'
 import { cartCount, useCartStore } from '@/stores/cart-store'
 import { useProfileStore } from '@/stores/profile-store'
 import { useUiStore } from '@/stores/ui-store'
-
-function formatRupees(amount: number) {
-  return `₹${amount.toLocaleString('en-IN')}`
-}
+import { formatRupees } from '@/lib/utils'
 
 function dishTag(dish: CatalogDish) {
   if (dish.rating >= 4.7) return 'Top rated'
@@ -154,13 +150,6 @@ export function HomePage() {
                   placeholder="Search biryani, pani puri, dosa…"
                   aria-label="Search dishes and restaurants"
                 />
-                <button
-                  type="button"
-                  className="hidden size-10 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-card hover:text-pine sm:flex"
-                  aria-label="Use voice input"
-                >
-                  <Mic size={17} />
-                </button>
                 <button
                   type="submit"
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft"

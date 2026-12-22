@@ -4,7 +4,6 @@ import { AppShell } from '@/components/layout/AppShell'
 import { LoginPage } from '@/pages/LoginPage'
 import { SignupPage } from '@/pages/SignupPage'
 import { useAuthStore } from '@/stores/auth-store'
-import StyleLab from '@/style-lab/StyleLab'
 
 function normalizePath(pathname: string) {
   return pathname.replace(/\/+$/, '') || '/'
@@ -24,7 +23,6 @@ function App() {
     void restoreSession()
   }, [restoreSession])
 
-  if (pathname.startsWith('/style-lab')) return <StyleLab />
   if (pathname === '/login') return <LoginPage />
   if (pathname === '/signup') return <SignupPage />
   return <AppShell />

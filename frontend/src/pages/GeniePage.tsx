@@ -12,7 +12,7 @@ import {
 
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import { GenieChat } from '@/components/genie/GenieChat'
-import { formatRupees } from '@/data/demo-catalog'
+import { formatRupees } from '@/lib/utils'
 import {
   cartCount,
   cartSubtotal,

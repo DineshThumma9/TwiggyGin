@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,10 +19,11 @@ import {
 import { FoodImage } from '@/components/food/FoodImage'
 import { QuickDishCard } from '@/components/food/QuickDishCard'
 import { VegTypeMark } from '@/components/food/VegTypeMark'
-import type { Dish } from '@/api/schemas/catalog'
-import { formatRupees, restaurantById } from '@/data/demo-catalog'
-import { pickDishesForProfile } from '@/lib/dish-picks'
+import { getRestaurant } from '@/api/endpoints/catalog'
+import type { CatalogDish, Restaurant } from '@/api/schemas/catalog'
+import { dietAllows, findAllergenConflicts, pickDishesForProfile } from '@/lib/dish-picks'
 import { getStoredToken } from '@/lib/token-storage'
+import { formatRupees } from '@/lib/utils'
 import {
   cartCount,
   cartSubtotal,
@@ -65,29 +66,72 @@ export function CartPage() {
   const items = cartCount(lines)
   const subtotal = cartSubtotal(lines)
   const firstLine = lines[0]
-  const restaurant = firstLine ? restaurantById.get(firstLine.restaurantId) : undefined
+  const firstRestaurantId = firstLine?.restaurantId
+  const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
+  const [quickPicks, setQuickPicks] = useState<CatalogDish[]>([])
+  const [pairingsState, setPairingsState] = useState<{
+    restaurantId: string
+    dishes: CatalogDish[]
+  } | null>(null)
+  const activeRestaurant = restaurant?.id === firstRestaurantId ? restaurant : null
+  const pairings =
+    pairingsState?.restaurantId === firstRestaurantId ? pairingsState.dishes : []
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
   const allergenLabels = allergens.map((item) => item.replace('_', ' '))
 
-  const quickPicks = useMemo(
-    () => pickDishesForProfile({ diet, allergens, limit: 4 }),
-    [diet, allergens],
-  )
-  const pairings = useMemo(
-    () =>
-      firstLine
-        ? pickDishesForProfile({
-            diet,
-            allergens,
-            restaurantId: firstLine.restaurantId,
-            excludeIds: lines.map((line) => line.dishId),
-            limit: 3,
-          })
-        : [],
-    [diet, allergens, firstLine, lines],
-  )
+  useEffect(() => {
+    if (!firstRestaurantId) return
+    let cancelled = false
+    getRestaurant(firstRestaurantId)
+      .then((result) => {
+        if (!cancelled) setRestaurant(result)
+      })
+      .catch(() => {
+        if (!cancelled) setRestaurant(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [firstRestaurantId])
 
-  const handleQuickAdd = async (dish: Dish) => {
+  useEffect(() => {
+    let cancelled = false
+    pickDishesForProfile({ city, diet, allergens, limit: 4 })
+      .then((dishes) => {
+        if (!cancelled) setQuickPicks(dishes)
+      })
+      .catch(() => {
+        if (!cancelled) setQuickPicks([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [city, diet, allergens])
+
+  useEffect(() => {
+    if (!firstRestaurantId) return
+    const restaurantId = firstRestaurantId
+    let cancelled = false
+    pickDishesForProfile({
+      city,
+      diet,
+      allergens,
+      restaurantId,
+      excludeIds: lines.map((line) => line.dishId),
+      limit: 3,
+    })
+      .then((dishes) => {
+        if (!cancelled) setPairingsState({ restaurantId, dishes })
+      })
+      .catch(() => {
+        if (!cancelled) setPairingsState({ restaurantId, dishes: [] })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [city, diet, allergens, firstRestaurantId, lines])
+
+  const handleQuickAdd = async (dish: CatalogDish) => {
     const otherRestaurant =
       lines.length > 0 && lines[0].restaurantId !== dish.restaurant_id
     const result = await addDish(dish, 1)
@@ -97,7 +141,7 @@ export function CartPage() {
     }
     showToast(
       otherRestaurant && !hasToken
-        ? `Started a new basket at ${restaurantById.get(dish.restaurant_id)?.name ?? 'this kitchen'}`
+        ? `Started a new basket at ${dish.restaurant_name}`
         : `${dish.name} added to cart`,
     )
   }
@@ -131,8 +175,17 @@ export function CartPage() {
     setActivePage('orders')
   }
 
-  const vegOnly = lines.every((line) => line.vegType === 'veg')
-  const peanutFree = lines.every((line) => !line.allergens.includes('peanut'))
+  const dietSafe = lines.every((line) =>
+    dietAllows(diet, {
+      veg_type: line.vegType,
+      jain_friendly: line.jainFriendly,
+      allergens: line.allergens,
+    }),
+  )
+  const allergenConflicts = [
+    ...new Set(lines.flatMap((line) => findAllergenConflicts(allergens, line.allergens))),
+  ].sort()
+  const allergensSafe = allergenConflicts.length === 0
   const withinBudget = subtotal <= budget
   const eta = firstLine?.etaMins ?? 28
 
@@ -334,8 +387,10 @@ export function CartPage() {
                     {firstLine.restaurantName}
                   </p>
                   <p className="truncate text-xs text-ink-soft">
-                    {restaurant?.cuisine}
-                    {restaurant ? ` · ${restaurant.distance_km} km` : ''}
+                    {activeRestaurant?.cuisine ?? firstLine.cuisine}
+                    {activeRestaurant?.distance_km != null
+                      ? ` · ${activeRestaurant.distance_km} km`
+                      : ''}
                   </p>
                 </div>
               </div>
@@ -344,10 +399,10 @@ export function CartPage() {
                   <Clock size={12} />
                   {eta} min
                 </span>
-                {restaurant && (
+                {activeRestaurant && (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3 py-1.5 text-ink-soft">
                     <Star size={11} className="fill-amber text-amber" />
-                    {restaurant.rating.toFixed(1)}
+                    {activeRestaurant.rating.toFixed(1)}
                   </span>
                 )}
               </div>
@@ -510,23 +565,29 @@ export function CartPage() {
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
-                      vegOnly
+                      dietSafe
                         ? 'bg-mist text-pine'
                         : 'bg-warn-soft text-warn'
                     }`}
                   >
-                    {vegOnly && <Check size={10} strokeWidth={2.8} />}
-                    {vegOnly ? 'Veg only' : `Diet: ${diet}`}
+                    {dietSafe && <Check size={10} strokeWidth={2.8} />}
+                    {dietSafe ? `${dietLabel} match` : `Not ${dietLabel.toLowerCase()}`}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
-                      peanutFree
+                      allergensSafe
                         ? 'bg-mist text-pine'
                         : 'bg-warn-soft text-warn'
                     }`}
                   >
-                    {peanutFree && <Check size={10} strokeWidth={2.8} />}
-                    {peanutFree ? 'Peanut-free' : 'Contains peanut'}
+                    {allergensSafe && <Check size={10} strokeWidth={2.8} />}
+                    {allergensSafe
+                      ? allergens.length > 0
+                        ? `Free of ${allergenLabels.join(', ')}`
+                        : 'No allergen filters'
+                      : `Contains ${allergenConflicts
+                          .map((allergen) => allergen.replace('_', ' '))
+                          .join(', ')}`}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
@@ -569,8 +630,8 @@ export function CartPage() {
                         className="mt-0.5 accent-pine"
                       />
                       <span>
-                        This order exceeds ₹2,000. I confirm placing an order for{' '}
-                        {formatRupees(preview.total_amount)}.
+                        This order exceeds {formatRupees(preview.high_value_threshold)}. I confirm placing an
+                        order for {formatRupees(preview.total_amount)}.
                       </span>
                     </label>
                   )}

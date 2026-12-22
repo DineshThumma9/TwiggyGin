@@ -40,11 +40,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         set({ user, status: 'authenticated' })
       } catch (error) {
         if (isApiError(error) && error.status === 401) {
-          clearStoredToken()
-          useProfileStore.getState().clearAccount()
-          useCartStore.getState().resetLocalState()
+          get().signOut()
+        } else {
+          set({ user: null, status: 'unauthenticated' })
         }
-        set({ user: null, status: 'unauthenticated' })
       } finally {
         restorePromise = null
       }

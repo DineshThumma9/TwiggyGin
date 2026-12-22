@@ -1,8 +1,7 @@
 import { Clock, Plus, Star } from 'lucide-react'
 
-import type { Dish } from '@/api/schemas/catalog'
-import { formatRupees, restaurantById } from '@/data/demo-catalog'
-import { cn } from '@/lib/utils'
+import type { CatalogDish } from '@/api/schemas/catalog'
+import { cn, formatRupees } from '@/lib/utils'
 
 import { FoodImage } from './FoodImage'
 import { VegTypeMark } from './VegTypeMark'
@@ -13,13 +12,11 @@ export function QuickDishCard({
   delay = 0,
   className,
 }: {
-  dish: Dish
+  dish: CatalogDish
   onAdd: () => void
   delay?: number
   className?: string
 }) {
-  const restaurant = restaurantById.get(dish.restaurant_id)
-
   return (
     <article
       className={cn(
@@ -31,7 +28,7 @@ export function QuickDishCard({
       <div className="relative h-28 overflow-hidden rounded-[16px] bg-mist">
         <FoodImage
           dish={dish}
-          cuisine={restaurant?.cuisine}
+          cuisine={dish.restaurant_cuisine}
           className="size-full object-cover transition duration-300 group-hover:scale-[1.04]"
         />
       </div>
@@ -44,7 +41,7 @@ export function QuickDishCard({
             {dish.name}
           </h3>
         </div>
-        <p className="mt-0.5 truncate text-[11px] text-ink-soft">{restaurant?.name}</p>
+        <p className="mt-0.5 truncate text-[11px] text-ink-soft">{dish.restaurant_name}</p>
         <div className="mt-1.5 flex items-center gap-2.5 text-[10.5px] text-ink-soft">
           <span className="inline-flex items-center gap-1 font-semibold text-ink">
             <Star size={10} className="fill-amber text-amber" />

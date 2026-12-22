@@ -1,48 +1,89 @@
-import type { Dish } from '@/api/schemas/catalog'
-import type { Allergen, DietType } from '@/api/schemas/common'
-import { demoDishes } from '@/data/demo-catalog'
+import { getMenu, searchDishes } from '@/api/endpoints/catalog'
+import type { CatalogDish, Dish } from '@/api/schemas/catalog'
+import type { Allergen, DietType, VegType } from '@/api/schemas/common'
+
+export function dietAllows(
+  diet: DietType,
+  dish: { veg_type: VegType; jain_friendly: boolean; allergens: Allergen[] },
+): boolean {
+  const hasEggAllergen = dish.allergens.includes('egg')
+  if (diet === 'nonveg') return true
+  if (diet === 'eggetarian') return dish.veg_type === 'veg' || dish.veg_type === 'egg'
+  if (diet === 'veg') return dish.veg_type === 'veg' && !hasEggAllergen
+  if (diet === 'jain') {
+    return dish.jain_friendly && dish.veg_type === 'veg' && !hasEggAllergen
+  }
+  return false
+}
+
+export function findAllergenConflicts(
+  userAllergens: Allergen[],
+  dishAllergens: Allergen[],
+): Allergen[] {
+  return [...new Set(dishAllergens.filter((allergen) => userAllergens.includes(allergen)))].sort()
+}
 
 export function dishFitsProfile(
   dish: Dish,
   profile: { diet: DietType; allergens: Allergen[] },
 ): boolean {
-  if (profile.diet === 'veg' && dish.veg_type !== 'veg') return false
-  if (profile.diet === 'jain' && (dish.veg_type !== 'veg' || !dish.jain_friendly)) return false
-  if (
-    profile.diet === 'eggetarian' &&
-    dish.veg_type === 'nonveg' &&
-    !/egg/i.test(dish.name)
-  ) {
-    return false
-  }
-  return !dish.allergens.some((allergen) => profile.allergens.includes(allergen))
+  return (
+    dietAllows(profile.diet, dish) &&
+    findAllergenConflicts(profile.allergens, dish.allergens).length === 0
+  )
 }
 
 /**
- * Picks real catalog dishes that respect the user's saved diet and allergen rules.
+ * Picks live catalog dishes that respect the user's saved diet and allergen rules.
  * Used for quick-add recommendations in empty cart/orders states and cart pairings.
  */
-export function pickDishesForProfile({
+export async function pickDishesForProfile({
+  city,
   diet,
   allergens,
   excludeIds = [],
   restaurantId,
   limit = 4,
 }: {
+  city: string
   diet: DietType
   allergens: Allergen[]
   excludeIds?: string[]
   restaurantId?: string
   limit?: number
-}): Dish[] {
+}): Promise<CatalogDish[]> {
   const excluded = new Set(excludeIds)
-  return demoDishes
-    .filter(
-      (dish) =>
-        !excluded.has(dish.id) &&
-        (!restaurantId || dish.restaurant_id === restaurantId) &&
-        dishFitsProfile(dish, { diet, allergens }),
-    )
+  const matches = (dish: Dish) =>
+    !excluded.has(dish.id) && dishFitsProfile(dish, { diet, allergens })
+
+  if (restaurantId) {
+    const menu = await getMenu(restaurantId, {
+      diet,
+      exclude_allergen: allergens,
+    })
+    return menu.dishes
+      .filter(matches)
+      .sort((a, b) => b.rating - a.rating || a.price - b.price)
+      .slice(0, limit)
+      .map((dish) => ({
+        ...dish,
+        restaurant_name: menu.restaurant.name,
+        restaurant_cuisine: menu.restaurant.cuisine,
+        restaurant_city: menu.restaurant.city,
+        restaurant_is_open: menu.restaurant.is_open,
+      }))
+  }
+
+  const dishes = await searchDishes({
+    city,
+    open_only: true,
+    diet,
+    exclude_allergen: allergens,
+    sort_by: 'rating',
+    limit: Math.min(120, Math.max(limit + excludeIds.length, limit)),
+  })
+  return dishes
+    .filter(matches)
     .sort((a, b) => b.rating - a.rating || a.price - b.price)
     .slice(0, limit)
 }

@@ -2,6 +2,7 @@ import logging
 import secrets
 from uuid import UUID, uuid4
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -40,7 +41,11 @@ async def signup_user(session: AsyncSession, payload: SignupRequest) -> tuple[Us
         is_eval_user=False,
     )
     session.add(user)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise ConflictError("An account with this email already exists.", code="email_exists") from None
     await session.refresh(user)
     logger.info("User signed up: id=%s city=%s diet=%s", user.id, user.city, user.diet.value)
     return user, create_access_token(user.id)

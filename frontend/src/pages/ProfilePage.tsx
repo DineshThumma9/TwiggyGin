@@ -14,7 +14,7 @@ import {
   Wallet,
 } from 'lucide-react'
 
-import { formatRupees } from '@/data/demo-catalog'
+import { formatRupees } from '@/lib/utils'
 import {
   allergenOptions,
   dietOptions,

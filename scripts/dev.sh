@@ -73,7 +73,7 @@ herdr pane rename "$postgres_pane" "postgres" >/dev/null
 if port_in_use 8000; then
   herdr pane run "$backend_pane" "echo 'Backend already listening on :8000 — tailing logs/twiggy.log'; tail -f '$BACKEND_DIR/logs/twiggy.log'"
 else
-  herdr pane run "$backend_pane" "cd '$BACKEND_DIR' && uv run app"
+  herdr pane run "$backend_pane" "cd '$BACKEND_DIR' && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 fi
 
 if port_in_use 5173; then

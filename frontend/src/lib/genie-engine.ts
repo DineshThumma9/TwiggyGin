@@ -1,6 +1,5 @@
+import type { CatalogDish } from '@/api/schemas/catalog'
 import type { Allergen, DietType } from '@/api/schemas/common'
-import { demoDishes, restaurantById } from '@/data/demo-catalog'
-import type { Dish } from '@/api/schemas/catalog'
 
 export interface GenieProfile {
   city: string
@@ -23,7 +22,7 @@ export interface PlannedCheck {
 }
 
 export interface PlannedRecommendation {
-  dish: Dish
+  dish: CatalogDish
   restaurantName: string
   quantity: number
   lineTotal: number
@@ -52,7 +51,11 @@ function parseMinutes(text: string): number | null {
   return match ? Number(match[1]) : null
 }
 
-export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan {
+export function planGenieOrder(
+  prompt: string,
+  profile: GenieProfile,
+  dishes: CatalogDish[],
+): GeniePlan {
   const text = prompt.trim()
   const lower = text.toLowerCase()
   const wantsNonVeg = /chicken|mutton|egg|non[- ]?veg|kathi|biryani/.test(lower)
@@ -67,7 +70,7 @@ export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan
   const wantsDosa = /dosa/.test(lower)
   const wantsChicken = /chicken|kathi/.test(lower)
 
-  const initial = demoDishes
+  const initial = dishes
   let candidates = initial.filter((dish) => {
     if (vegOnly && dish.veg_type !== 'veg') return false
     if (avoidPeanuts && dish.allergens.includes('peanut')) return false
@@ -98,7 +101,7 @@ export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan
   }
 
   candidates = [...candidates].sort((a, b) => {
-    const score = (dish: Dish) => {
+    const score = (dish: CatalogDish) => {
       let value = dish.rating + dish.spice_level * 0.12 - dish.price * 0.002
       if (wantsSpicy) value += dish.spice_level * 0.35
       if (wantsNoodles && /noodle|manchurian/i.test(dish.name)) value += 2
@@ -118,6 +121,8 @@ export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan
   const cartTime = 128 + Math.floor(Math.random() * 50)
   const previewTime = 142 + Math.floor(Math.random() * 60)
 
+  const openPlaceCount = new Set(dishes.map((item) => item.restaurant_id)).size
+
   if (!dish) {
     return {
       reply:
@@ -125,7 +130,7 @@ export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan
       toolCalls: [
         {
           name: 'search_restaurants',
-          summary: 'Found 7 open places in Bengaluru',
+          summary: `Found ${openPlaceCount} open places in ${profile.city}`,
           detail: `city=${profile.city} · open_only=true`,
           duration: `${searchTime}ms`,
         },
@@ -146,9 +151,8 @@ export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan
     }
   }
 
-  const restaurant = restaurantById.get(dish.restaurant_id)
-  const restaurantName = restaurant?.name ?? 'Twiggy kitchen'
-  const eta = dish.eta_mins ?? restaurant?.eta_mins ?? 28
+  const restaurantName = dish.restaurant_name || 'Twiggy kitchen'
+  const eta = dish.eta_mins ?? 28
   const quantity = budget !== null && budget >= dish.price * 2 && !wantsSweet ? 2 : 1
   const lineTotal = dish.price * quantity
   const confirmationId = `CF-${shortId()}-${shortId()}`
@@ -174,7 +178,7 @@ export function planGenieOrder(prompt: string, profile: GenieProfile): GeniePlan
     toolCalls: [
       {
         name: 'search_restaurants',
-        summary: `Found 7 open places in ${profile.city}`,
+        summary: `Found ${openPlaceCount} open places in ${profile.city}`,
         detail: `city=${profile.city} · open_only=true`,
         duration: `${searchTime}ms`,
       },

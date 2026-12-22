@@ -59,7 +59,35 @@ const BLOCKED_WORDS = [
   'label',
   'business card',
   'infographic',
+  'ingredients',
+  'making',
+  'uncooked',
+  'raw ',
+  'burrito',
+  'dumpling',
+  'tart',
+  'custard apple',
+  'apple',
+  'factory',
+  'dragon',
 ]
+
+// Curated query hints for families whose plain prefix lookup finds nothing
+// (or matches the wrong dish). Extra keys are harmless; delete or extend freely.
+const FAMILY_QUERIES = {
+  'grilled-chicken-bowl': ['Grilled chicken'],
+  'paneer-tikka-salad': ['Paneer tikka'],
+  'veg-dum-biryani': ['Veg biryani'],
+  'paneer-biryani': ['Paneer pulao'],
+  'sprouts-chaat': ['Sprouts salad'],
+  'millet-khichdi': ['Khichdi'],
+  'lemon-rice': ['Lemon rice'],
+  'vada-pav': ['Vada pav'],
+  'mutton-biryani': ['Mutton biryani'],
+  'prawn-curry': ['Prawn curry with rice', 'Prawn curry'],
+  'masala-dosa': ['Masala dosa'],
+  'fruit-custard': ['Fruit custard', 'Custard'],
+}
 const EXT_BY_TYPE = {
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
@@ -210,20 +238,19 @@ export function buildFamilyPlan(dishes, restaurantById) {
         cuisine,
         dishCount: family.dishCount,
         sampleDishId: family.sampleDishId,
-        queries: buildQueries(family.displayName, cuisine),
+        queries: buildQueries(family.displayName, cuisine, family.slug),
       }
     })
     .sort((a, b) => a.slug.localeCompare(b.slug))
 }
 
-function buildQueries(displayName, cuisine) {
-  const queries = [`${displayName} indian food`, `${displayName} dish`]
-  // Some families are regional specialities; the cuisine query is a last resort.
-  if (cuisine && cuisine !== 'Street Food') {
-    queries.push(`${cuisine} indian food`)
-  } else {
-    queries.push('indian street food')
-  }
+function buildQueries(displayName, cuisine, slug) {
+  const words = displayName.trim().split(/\s+/).filter(Boolean)
+  const queries = [...(FAMILY_QUERIES[slug] ?? []), displayName]
+  if (words.length > 2) queries.push(words.slice(0, 2).join(' '))
+  if (words.length > 1) queries.push(words.slice(-2).join(' '))
+  if (words.length > 3) queries.push(words[0])
+  if (cuisine) queries.push(cuisine === 'Street Food' ? 'indian street food' : `${cuisine} indian food`)
   return [...new Set(queries)]
 }
 
@@ -271,7 +298,15 @@ function manifestEntry(manifest, slug) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function fetchJson(url, { retries = 3 } = {}) {
+class RateLimitError extends Error {
+  constructor(url, retryAfter = 0) {
+    super(`HTTP 429 for ${url}`)
+    this.name = 'RateLimitError'
+    this.retryAfterMs = retryAfter * 1000
+  }
+}
+
+async function fetchJson(url, { retries = 2 } = {}) {
   let lastError
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
@@ -279,7 +314,11 @@ async function fetchJson(url, { retries = 3 } = {}) {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
         signal: AbortSignal.timeout(DEFAULT_OPTIONS.timeoutMs),
       })
-      if (response.status === 429 || response.status >= 500) {
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('retry-after')) || 0
+        throw new RateLimitError(url, retryAfter)
+      }
+      if (response.status >= 500) {
         const retryAfter = Number(response.headers.get('retry-after')) || 0
         const waitMs = Math.max(retryAfter * 1000, 1200 * 2 ** attempt)
         if (attempt < retries) {
@@ -293,11 +332,17 @@ async function fetchJson(url, { retries = 3 } = {}) {
       return await response.json()
     } catch (error) {
       lastError = error
+      if (error instanceof RateLimitError) throw error
       if (attempt < retries) await sleep(900 * 2 ** attempt)
     }
   }
   throw lastError ?? new Error(`Request failed: ${url}`)
 }
+
+// Openverse aggressively rate-limits anonymous traffic. When it does, cool
+// down and fall through to Wikimedia instead of retrying every query.
+let openverseBlockedUntil = 0
+const OPENVERSE_COOLDOWN_MS = 120_000
 
 function stripHtml(value) {
   return String(value ?? '')
@@ -326,10 +371,12 @@ function scoreCandidate(candidate, family, usedUrls) {
   }
 
   let score = 0
+  const phrase = family.displayName.toLowerCase()
+  const phraseMatch = title.includes(phrase)
+  if (familyTokens.length > 0 && matched === 0 && !phraseMatch) return -100
   if (familyTokens.length > 0) score += (matched / familyTokens.length) * 60
   // Full phrase in title is a strong signal.
-  const phrase = family.displayName.toLowerCase()
-  if (title.includes(phrase)) score += 28
+  if (phraseMatch) score += 28
   else if (matched === familyTokens.length && matched > 0) score += 10
 
   // Prefer naturally landscape / 4:3-ish photos that crop cleanly.
@@ -393,20 +440,87 @@ async function searchOpenverse(query, family) {
   return candidates
 }
 
+// Wikimedia enforces tight per-IP API pacing, so API calls go through one
+// polite queue with Retry-After handling. Image downloads are independent.
+let wikimediaQueue = Promise.resolve()
+let wikimediaNextAt = 0
+const WIKIMEDIA_MIN_INTERVAL_MS = 900
+const WIKIMEDIA_MAX_RETRIES = 6
+
+const sleepUntil = (time) => sleep(Math.max(0, time - Date.now()))
+
+function wikimediaUrl(params) {
+  return `https://commons.wikimedia.org/w/api.php?${params.toString().replace(/\+/g, '%20')}`
+}
+
+function wikimediaApi(url) {
+  const run = async () => {
+    let lastError
+    for (let attempt = 0; attempt <= WIKIMEDIA_MAX_RETRIES; attempt += 1) {
+      await sleepUntil(wikimediaNextAt)
+      wikimediaNextAt = Date.now() + WIKIMEDIA_MIN_INTERVAL_MS
+      try {
+        const response = await fetch(url, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+          signal: AbortSignal.timeout(DEFAULT_OPTIONS.timeoutMs),
+        })
+        if (response.status === 429) {
+          const retryAfter = Number(response.headers.get('retry-after')) || 0
+          const waitMs = Math.max(retryAfter * 1000, 4000) + attempt * 750
+          console.warn(`  Wikimedia API cooling down ${Math.ceil(waitMs / 1000)}s`)
+          wikimediaNextAt = Date.now() + waitMs
+          lastError = new RateLimitError(url, retryAfter)
+          continue
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+        const data = await response.json()
+        if (data?.error) {
+          // CirrusSearch intermittently reports itself busy; treat as transient.
+          if (String(data.error.code || '').includes('busy')) {
+            throw new Error('Wikimedia search busy')
+          }
+          throw new Error(`Wikimedia API error: ${data.error.code || data.error.info}`)
+        }
+        return data
+      } catch (error) {
+        lastError = error
+        if (error instanceof RateLimitError) continue
+        if (attempt < WIKIMEDIA_MAX_RETRIES) {
+          await sleep(2000 * 2 ** attempt)
+          continue
+        }
+      }
+    }
+    throw lastError ?? new Error(`Wikimedia request failed: ${url}`)
+  }
+  const next = wikimediaQueue.then(run, run)
+  wikimediaQueue = next.catch(() => {})
+  return next
+}
+
 async function searchWikimedia(query) {
-  const params = new URLSearchParams({
+  const searchParams = new URLSearchParams({
+    action: 'opensearch',
+    format: 'json',
+    origin: '*',
+    search: query,
+    namespace: '6',
+    limit: '10',
+  })
+  const searchData = await wikimediaApi(wikimediaUrl(searchParams))
+  const titles = Array.isArray(searchData?.[1]) ? searchData[1].slice(0, 10) : []
+  if (titles.length === 0) return []
+
+  const infoParams = new URLSearchParams({
     action: 'query',
     format: 'json',
     origin: '*',
-    generator: 'search',
-    gsrsearch: `${query} filetype:bitmap`,
-    gsrnamespace: '6',
-    gsrlimit: '12',
+    titles: titles.join('|'),
     prop: 'imageinfo',
     iiprop: 'url|size|mime|extmetadata',
     iiurlwidth: '1200',
   })
-  const data = await fetchJson(`https://commons.wikimedia.org/w/api.php?${params}`)
+  const data = await wikimediaApi(wikimediaUrl(infoParams))
   const pages = Object.values(data?.query?.pages ?? {})
   const candidates = []
   for (const page of pages) {
@@ -438,25 +552,32 @@ async function searchWikimedia(query) {
 async function findBestCandidate(family, usedUrls) {
   const providerErrors = []
   for (const query of family.queries) {
-    for (const provider of [
-      { name: 'openverse', fn: searchOpenverse },
+    const providers = [
       { name: 'wikimedia', fn: searchWikimedia },
-    ]) {
+      { name: 'openverse', fn: searchOpenverse },
+    ]
+    for (const provider of providers) {
+      if (provider.name === 'openverse' && Date.now() < openverseBlockedUntil) continue
       try {
         const candidates = await provider.fn(query, family)
-        if (candidates.length === 0) continue
-        const ranked = candidates
-          .map((candidate) => ({
-            candidate,
-            score: scoreCandidate(candidate, family, usedUrls),
-          }))
-          .filter((entry) => entry.score > 0)
-          .sort((a, b) => b.score - a.score)
-        if (ranked.length > 0) return ranked.slice(0, 3).map((entry) => entry.candidate)
+        if (candidates.length > 0) {
+          const ranked = candidates
+            .map((candidate) => ({
+              candidate,
+              score: scoreCandidate(candidate, family, usedUrls),
+            }))
+            .filter((entry) => entry.score > 0)
+            .sort((a, b) => b.score - a.score)
+          if (ranked.length > 0) return ranked.slice(0, 3).map((entry) => entry.candidate)
+        }
       } catch (error) {
-        providerErrors.push(`${provider.name}: ${error.message}`)
+        if (error instanceof RateLimitError && provider.name === 'openverse') {
+          openverseBlockedUntil = Date.now() + Math.max(error.retryAfterMs, OPENVERSE_COOLDOWN_MS)
+          console.warn(`  [${family.slug}] Openverse rate-limited; skipping it for a while`)
+        } else {
+          providerErrors.push(`${provider.name}: ${error.message}`)
+        }
       }
-      await sleep(350)
     }
   }
   if (providerErrors.length > 0) {
@@ -799,6 +920,11 @@ async function main() {
   )
 
   let completed = 0
+  let manifestWrite = Promise.resolve()
+  const persist = () => {
+    manifestWrite = manifestWrite.then(() => writeManifest(manifest))
+    return manifestWrite
+  }
   const results = await runPool(plan, opts.concurrency, async (family) => {
     const result = await processFamily(family, { opts, manifest, usedUrls })
     completed += 1
@@ -811,15 +937,11 @@ async function main() {
             ? '✗ no match'
             : '✗ failed'
     console.log(`[${String(completed).padStart(2)}/${plan.length}] ${family.slug.padEnd(34)} ${suffix}`)
-    return result
-  })
 
-  // Update manifest based on outcomes.
-  for (const result of results) {
-    const family = plan.find((item) => item.slug === result.slug)
-    if (!family) continue
+    // Persist as we go so an interrupted run never loses finished families.
     if (result.status === 'fetched' && result.entry) {
       manifest.families[result.slug] = result.entry
+      await persist()
     } else if (result.status === 'skipped' && result.entry) {
       manifest.families[result.slug] = result.entry
     } else if (result.status === 'not-found' || result.status === 'failed') {
@@ -828,11 +950,13 @@ async function main() {
       if (!existing && cuisineCover) {
         manifest.families[result.slug] = cuisineCover
         console.log(`  [${result.slug}] falling back to ${family.cuisine} cover (${cuisineCover})`)
+        await persist()
       }
     }
-  }
+    return result
+  })
 
-  await writeManifest(manifest)
+  await persist()
 
   const fetched = results.filter((r) => r.status === 'fetched').length
   const skipped = results.filter((r) => r.status === 'skipped').length

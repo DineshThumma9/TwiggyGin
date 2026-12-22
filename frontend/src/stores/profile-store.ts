@@ -5,7 +5,8 @@ import { getMe, updateMe } from '@/api/endpoints/auth'
 import { isApiError } from '@/api/errors'
 import type { Allergen, DietType } from '@/api/schemas/common'
 import type { User } from '@/api/schemas/auth'
-import { clearStoredToken, getStoredToken } from '@/lib/token-storage'
+import { handleUnauthorized } from '@/lib/handle-unauthorized'
+import { getStoredToken } from '@/lib/token-storage'
 
 interface ProfileSaveResult {
   ok: boolean
@@ -111,13 +112,12 @@ export const useProfileStore = create<ProfileState>()(
           set(profileFieldsFromUser(user))
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            clearStoredToken()
-            set({ isAuthenticated: false })
+            await handleUnauthorized()
           }
         }
       },
       savePreferences: async () => {
-        const { city, locality, diet, allergens, defaultBudget } = get()
+        const { diet, allergens, defaultBudget } = get()
         if (!getStoredToken()) {
           set({ isAuthenticated: false })
           return { ok: true }
@@ -125,8 +125,6 @@ export const useProfileStore = create<ProfileState>()(
         set({ isSaving: true })
         try {
           const user = await updateMe({
-            city,
-            address: locality === city ? '' : locality,
             diet,
             allergens,
             default_budget: defaultBudget,
@@ -134,6 +132,7 @@ export const useProfileStore = create<ProfileState>()(
           set(profileFieldsFromUser(user))
           return { ok: true }
         } catch (error) {
+          if (isApiError(error) && error.status === 401) await handleUnauthorized()
           return {
             ok: false,
             error: isApiError(error)

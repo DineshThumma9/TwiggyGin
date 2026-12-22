@@ -18,10 +18,11 @@ from app.models import (
     OrderStatus,
     Restaurant,
     User,
+    VegType,
     utc_now,
 )
-from app.schemas import CartItemRead, OrderItemRead, OrderPreviewRead, OrderRead, PlaceOrderRequest
-from app.services.cart import _load_cart_rows
+from app.schemas import OrderItemRead, OrderPreviewRead, OrderRead, PlaceOrderRequest
+from app.services.cart import _load_cart_rows, _serialize_cart_lines
 from app.services.guardrails import ensure_restaurant_open, estimate_eta_mins, validate_dish_for_user
 
 logger = logging.getLogger("app.orders")
@@ -74,51 +75,19 @@ def compute_cart_hash(restaurant_id: str, rows: list[tuple[CartItem, Dish, Resta
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _serialize_cart_lines(
-    rows: list[tuple[CartItem, Dish, Restaurant]],
-) -> tuple[list[CartItemRead], int, int]:
-    items: list[CartItemRead] = []
-    total_amount = 0
-    max_prep = 0
-    for cart_item, dish, _ in rows:
-        line_total = dish.price * cart_item.quantity
-        total_amount += line_total
-        max_prep = max(max_prep, dish.prep_minutes)
-        items.append(
-            CartItemRead(
-                id=cart_item.id,
-                restaurant_id=cart_item.restaurant_id,
-                dish_id=dish.id,
-                dish_name=dish.name,
-                veg_type=dish.veg_type,
-                jain_friendly=dish.jain_friendly,
-                spice_level=dish.spice_level,
-                allergens=dish.allergens,
-                unit_price=dish.price,
-                quantity=cart_item.quantity,
-                line_total=line_total,
-            )
-        )
-    return items, total_amount, max_prep
-
-
-async def _build_order_read(
-    session: AsyncSession,
+def _build_order_read_from(
     order: Order,
-    restaurant_name: str | None = None,
-    items: list[OrderItem] | None = None,
+    *,
+    restaurant_name: str,
+    restaurant_cuisine: str,
+    items: list[OrderItem],
+    dishes_by_id: dict[str, Dish],
 ) -> OrderRead:
-    if restaurant_name is None:
-        restaurant = await session.get(Restaurant, order.restaurant_id)
-        restaurant_name = restaurant.name if restaurant is not None else order.restaurant_id
-    if items is None:
-        items = list(
-            (await session.exec(select(OrderItem).where(OrderItem.order_id == order.id))).all()
-        )
     return OrderRead(
         id=order.id,
         restaurant_id=order.restaurant_id,
         restaurant_name=restaurant_name,
+        restaurant_cuisine=restaurant_cuisine,
         status=compute_order_status(order),
         total_amount=order.total_amount,
         eta_mins=order.eta_mins,
@@ -129,12 +98,72 @@ async def _build_order_read(
                 id=item.id,
                 dish_id=item.dish_id,
                 dish_name=item.dish_name,
+                veg_type=dish.veg_type if dish is not None else VegType.VEG,
+                spice_level=dish.spice_level if dish is not None else 2,
+                allergens=list(dish.allergens) if dish is not None else [],
                 unit_price=item.unit_price,
                 quantity=item.quantity,
                 line_total=item.unit_price * item.quantity,
             )
             for item in items
+            for dish in (dishes_by_id.get(item.dish_id),)
         ],
+    )
+
+
+async def _load_order_items_with_dishes(
+    session: AsyncSession,
+    order_ids: list[UUID],
+) -> tuple[dict[UUID, list[OrderItem]], dict[str, Dish]]:
+    if not order_ids:
+        return {}, {}
+    stmt = (
+        select(OrderItem, Dish)
+        .outerjoin(Dish, OrderItem.dish_id == Dish.id)
+        .where(OrderItem.order_id.in_(order_ids))
+        .order_by(OrderItem.id)
+    )
+    rows = (await session.exec(stmt)).all()
+    items_by_order: dict[UUID, list[OrderItem]] = {}
+    dishes_by_id: dict[str, Dish] = {}
+    for item, dish in rows:
+        items_by_order.setdefault(item.order_id, []).append(item)
+        if dish is not None:
+            dishes_by_id[dish.id] = dish
+    return items_by_order, dishes_by_id
+
+
+async def _build_order_read(
+    session: AsyncSession,
+    order: Order,
+    restaurant_name: str | None = None,
+    restaurant_cuisine: str | None = None,
+    items: list[OrderItem] | None = None,
+    dishes_by_id: dict[str, Dish] | None = None,
+) -> OrderRead:
+    if restaurant_name is None or restaurant_cuisine is None:
+        restaurant = await session.get(Restaurant, order.restaurant_id)
+        if restaurant_name is None:
+            restaurant_name = restaurant.name if restaurant is not None else order.restaurant_id
+        if restaurant_cuisine is None:
+            restaurant_cuisine = restaurant.cuisine if restaurant is not None else ""
+    if items is None:
+        items = list(
+            (await session.exec(select(OrderItem).where(OrderItem.order_id == order.id))).all()
+        )
+    if dishes_by_id is None:
+        dish_ids = {item.dish_id for item in items}
+        if dish_ids:
+            dish_rows = (await session.exec(select(Dish).where(Dish.id.in_(dish_ids)))).all()
+            dishes_by_id = {dish.id: dish for dish in dish_rows}
+        else:
+            dishes_by_id = {}
+    return _build_order_read_from(
+        order,
+        restaurant_name=restaurant_name,
+        restaurant_cuisine=restaurant_cuisine,
+        items=items,
+        dishes_by_id=dishes_by_id,
     )
 
 
@@ -182,6 +211,7 @@ async def preview_order(session: AsyncSession, user: User) -> OrderPreviewRead:
         total_amount=total_amount,
         eta_mins=eta_mins,
         requires_high_value_confirm=requires_high_value,
+        high_value_threshold=settings.high_value_threshold,
         expires_at=confirmation.expires_at,
     )
 
@@ -288,7 +318,9 @@ async def place_order(
         session,
         order,
         restaurant_name=restaurant.name,
+        restaurant_cuisine=restaurant.cuisine,
         items=order_items,
+        dishes_by_id={dish.id: dish for _, dish, _ in rows},
     )
 
 
@@ -299,7 +331,33 @@ async def list_orders(session: AsyncSession, user: User) -> list[OrderRead]:
         .order_by(Order.created_at.desc())
     )
     orders = list((await session.exec(stmt)).all())
-    return [await _build_order_read(session, order) for order in orders]
+    if not orders:
+        return []
+
+    restaurant_ids = {order.restaurant_id for order in orders}
+    restaurants = {
+        restaurant.id: restaurant
+        for restaurant in (
+            await session.exec(select(Restaurant).where(Restaurant.id.in_(restaurant_ids)))
+        ).all()
+    }
+    items_by_order, dishes_by_id = await _load_order_items_with_dishes(
+        session,
+        [order.id for order in orders],
+    )
+    result: list[OrderRead] = []
+    for order in orders:
+        restaurant = restaurants.get(order.restaurant_id)
+        result.append(
+            _build_order_read_from(
+                order,
+                restaurant_name=restaurant.name if restaurant is not None else order.restaurant_id,
+                restaurant_cuisine=restaurant.cuisine if restaurant is not None else "",
+                items=items_by_order.get(order.id, []),
+                dishes_by_id=dishes_by_id,
+            )
+        )
+    return result
 
 
 async def get_order(session: AsyncSession, user: User, order_id: UUID) -> OrderRead:
@@ -320,7 +378,8 @@ async def cancel_order(session: AsyncSession, user: User, order_id: UUID) -> Ord
     if order is None:
         raise NotFoundError("Order not found.", code="order_not_found")
 
-    current_status = compute_order_status(order)
+    now = utc_now()
+    current_status = compute_order_status(order, now)
     if current_status == OrderStatus.CANCELLED:
         raise ConflictError("Order is already cancelled.", code="already_cancelled")
     if current_status not in CANCELLABLE_STATUSES:
@@ -329,9 +388,28 @@ async def cancel_order(session: AsyncSession, user: User, order_id: UUID) -> Ord
             code="cannot_cancel",
         )
 
-    order.status = OrderStatus.CANCELLED
-    order.cancelled_at = utc_now()
-    session.add(order)
+    # Atomically transition the order only if it is still cancellable; a
+    # concurrent cancel or the 60-second prep cut-off will leave rowcount at 0.
+    cutoff = now - timedelta(seconds=60)
+    cancel_stmt = (
+        update(Order)
+        .where(
+            Order.id == order.id,
+            Order.user_id == user.id,
+            Order.cancelled_at.is_(None),
+            Order.status != OrderStatus.CANCELLED,
+            Order.created_at > cutoff,
+        )
+        .values(status=OrderStatus.CANCELLED, cancelled_at=now)
+    )
+    cancel_result = await session.exec(cancel_stmt)
+    if cancel_result.rowcount != 1:
+        await session.rollback()
+        raise ConflictError(
+            "Order can no longer be cancelled.",
+            code="cannot_cancel",
+        )
+
     await session.commit()
     await session.refresh(order)
     logger.info("Order cancelled: order=%s user=%s", order.id, user.id)

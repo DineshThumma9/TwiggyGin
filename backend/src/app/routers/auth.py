@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.config import settings
 from app.db import get_session
 from app.deps import get_current_user
 from app.models import User
@@ -71,5 +72,7 @@ async def issue_eval_token(
     payload: EvalTokenRequest,
     session: AsyncSession = Depends(get_session),
 ) -> EvalTokenResponse:
+    if not settings.enable_eval_auth:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     _, token = await create_eval_user(session, payload)
     return EvalTokenResponse(token=token)
