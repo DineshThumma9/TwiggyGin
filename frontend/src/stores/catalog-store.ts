@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 
-import { demoDishes, demoRestaurants } from '@/data/demo-catalog'
+import { searchDishes, searchRestaurants } from '@/api/endpoints/catalog'
+import { isApiError } from '@/api/errors'
+import type { CatalogDish, DishSearchParams, Restaurant } from '@/api/schemas/catalog'
 
 export type FilterId = 'veg-only' | 'no-peanuts' | 'under-30' | 'under-300' | 'top-rated'
 
@@ -20,14 +22,53 @@ export const catalogFilters: FilterDefinition[] = [
 interface CatalogState {
   query: string
   activeFilters: FilterId[]
+  dishes: CatalogDish[]
+  restaurants: Restaurant[]
+  featuredDish: CatalogDish | null
+  isLoadingDishes: boolean
+  isLoadingRestaurants: boolean
+  error: string | null
   setQuery: (query: string) => void
   toggleFilter: (filter: FilterId) => void
   clearFilters: () => void
+  fetchDishes: (city: string) => Promise<void>
+  fetchRestaurants: (city: string) => Promise<void>
 }
 
-export const useCatalogStore = create<CatalogState>()((set) => ({
+let dishRequestCounter = 0
+let restaurantRequestCounter = 0
+
+function buildDishParams(
+  city: string,
+  query: string,
+  activeFilters: FilterId[],
+): DishSearchParams {
+  const active = new Set(activeFilters)
+  const params: DishSearchParams = {
+    city,
+    open_only: true,
+    sort_by: 'rating',
+    limit: 24,
+  }
+  const trimmed = query.trim()
+  if (trimmed) params.q = trimmed
+  if (active.has('veg-only')) params.veg_type = 'veg'
+  if (active.has('no-peanuts')) params.exclude_allergen = ['peanut']
+  if (active.has('under-30')) params.max_eta_mins = 30
+  if (active.has('under-300')) params.max_price = 300
+  if (active.has('top-rated')) params.min_rating = 4.4
+  return params
+}
+
+export const useCatalogStore = create<CatalogState>()((set, get) => ({
   query: '',
   activeFilters: [],
+  dishes: [],
+  restaurants: [],
+  featuredDish: null,
+  isLoadingDishes: false,
+  isLoadingRestaurants: false,
+  error: null,
   setQuery: (query) => set({ query }),
   toggleFilter: (filter) =>
     set((state) => ({
@@ -36,28 +77,42 @@ export const useCatalogStore = create<CatalogState>()((set) => ({
         : [...state.activeFilters, filter],
     })),
   clearFilters: () => set({ query: '', activeFilters: [] }),
-}))
-
-export function filterCatalog(query: string, activeFilters: FilterId[]) {
-  const normalized = query.trim().toLowerCase()
-  const restaurantNames = new Map(demoRestaurants.map((r) => [r.id, r.name]))
-  const cuisines = new Map(demoRestaurants.map((r) => [r.id, r.cuisine]))
-  const active = new Set(activeFilters)
-
-  return demoDishes.filter((dish) => {
-    const restaurantName = restaurantNames.get(dish.restaurant_id) ?? ''
-    const cuisine = cuisines.get(dish.restaurant_id) ?? ''
-    if (
-      normalized &&
-      !`${dish.name} ${restaurantName} ${cuisine}`.toLowerCase().includes(normalized)
-    ) {
-      return false
+  fetchDishes: async (city) => {
+    const requestId = ++dishRequestCounter
+    const { query, activeFilters, featuredDish } = get()
+    const hasFilter = query.trim().length > 0 || activeFilters.length > 0
+    set({ isLoadingDishes: true, error: null })
+    try {
+      const dishes = await searchDishes(buildDishParams(city, query, activeFilters))
+      if (requestId !== dishRequestCounter) return
+      set({
+        dishes,
+        featuredDish: !hasFilter ? (dishes[0] ?? null) : (featuredDish ?? dishes[0] ?? null),
+        isLoadingDishes: false,
+      })
+    } catch (error) {
+      if (requestId !== dishRequestCounter) return
+      set({
+        isLoadingDishes: false,
+        error: isApiError(error) ? error.message : 'Could not load dishes right now.',
+      })
     }
-    if (active.has('veg-only') && dish.veg_type !== 'veg') return false
-    if (active.has('no-peanuts') && dish.allergens.includes('peanut')) return false
-    if (active.has('under-30') && (dish.eta_mins ?? 99) > 30) return false
-    if (active.has('under-300') && dish.price > 300) return false
-    if (active.has('top-rated') && dish.rating < 4.4) return false
-    return true
-  })
-}
+  },
+  fetchRestaurants: async (city) => {
+    const requestId = ++restaurantRequestCounter
+    set({ isLoadingRestaurants: true })
+    try {
+      const restaurants = await searchRestaurants({
+        city,
+        open_only: true,
+        sort_by: 'rating',
+        limit: 20,
+      })
+      if (requestId !== restaurantRequestCounter) return
+      set({ restaurants, isLoadingRestaurants: false })
+    } catch {
+      if (requestId !== restaurantRequestCounter) return
+      set({ isLoadingRestaurants: false })
+    }
+  },
+}))

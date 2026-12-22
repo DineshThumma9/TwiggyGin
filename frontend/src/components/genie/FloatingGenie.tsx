@@ -26,7 +26,7 @@ export function FloatingGenie() {
           aria-expanded={false}
         >
           <RobotAvatar size={37} />
-          <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-amber ring-2 ring-pine" />
+          <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-amber shadow-[0_0_0_2px_var(--pine)]" />
         </button>
       </div>
     )

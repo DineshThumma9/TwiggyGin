@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
   ArrowRight,
   Check,
@@ -45,12 +45,12 @@ const statusLabel: Record<OrderStatus, string> = {
 }
 
 const statusStyle: Record<OrderStatus, string> = {
-  PLACED: 'border-warn-border bg-warn-soft text-warn',
-  ACCEPTED: 'border-mist-deep bg-mist text-pine',
-  PREPARING: 'border-mist-deep bg-mist text-pine',
-  OUT_FOR_DELIVERY: 'border-mist-deep bg-mist text-pine',
-  DELIVERED: 'border-mist-deep bg-pine text-paper',
-  CANCELLED: 'border-danger-border bg-danger-soft text-danger',
+  PLACED: 'bg-warn-soft text-warn',
+  ACCEPTED: 'bg-mist text-pine',
+  PREPARING: 'bg-mist text-pine',
+  OUT_FOR_DELIVERY: 'bg-mist text-pine',
+  DELIVERED: 'bg-pine text-paper',
+  CANCELLED: 'bg-danger-soft text-danger',
 }
 
 function formatOrderTime(iso: string) {
@@ -62,7 +62,7 @@ function formatOrderTime(iso: string) {
   })} · ${date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
-function OrderCard({ order, index }: { order: Order; index: number }) {
+function OrderCard({ order, index, locality }: { order: Order; index: number; locality: string }) {
   const cancelOrder = useCartStore((state) => state.cancelOrder)
   const showToast = useUiStore((state) => state.showToast)
   const cancelled = order.status === 'CANCELLED'
@@ -70,10 +70,11 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
     ? -1
     : stages.findIndex((stage) => stage.id === order.status)
   const active = order.status !== 'DELIVERED' && !cancelled
+  const cancellable = order.status === 'PLACED' || order.status === 'ACCEPTED'
 
   return (
     <article
-      className="rise-in rounded-[28px] border border-line bg-card p-4 sm:p-6"
+      className="rise-in rounded-[28px] bg-card p-4 shadow-card sm:p-6"
       style={{ animationDelay: `${index * 70}ms` }}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -84,7 +85,7 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
             </h2>
             <span
               className={cn(
-                'inline-flex items-center rounded-full border px-2.5 py-1 text-[10.5px] font-semibold',
+                'inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-semibold',
                 statusStyle[order.status],
               )}
             >
@@ -112,7 +113,7 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
         </div>
       </div>
 
-      <div className="mt-4 space-y-1.5 rounded-[20px] border border-line-soft bg-paper/70 p-3.5 sm:p-4">
+      <div className="mt-4 space-y-1.5 rounded-[20px] bg-paper/80 p-3.5 sm:p-4">
         {order.items.map((item) => (
           <div key={item.dishId} className="flex items-center justify-between gap-3 text-sm">
             <span className="min-w-0 truncate text-ink-soft">
@@ -126,7 +127,7 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
       </div>
 
       {cancelled ? (
-        <div className="mt-4 flex items-center gap-2.5 rounded-[18px] border border-danger-border bg-danger-soft px-3.5 py-3 text-xs font-medium text-danger">
+        <div className="mt-4 flex items-center gap-2.5 rounded-[18px] bg-danger-soft px-3.5 py-3 text-xs font-medium text-danger">
           <X size={14} />
           This order was cancelled. Nothing was charged.
         </div>
@@ -145,8 +146,8 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
                         'flex size-6 items-center justify-center rounded-full text-[10px] font-semibold transition-colors duration-300',
                         reached
                           ? 'bg-pine text-paper'
-                          : 'bg-paper text-ink-soft/60 ring-1 ring-line',
-                        current && 'ring-4 ring-mist',
+                          : 'bg-mist/45 text-ink-soft/60',
+                        current && 'shadow-[0_0_0_4px_var(--mist)]',
                       )}
                     >
                       {complete ? <Check size={12} strokeWidth={2.8} /> : index + 1}
@@ -177,22 +178,25 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
       )}
 
       {active && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-3.5">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] bg-paper/70 px-3.5 py-3">
           <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
             <MapPin size={12} className="text-pine" />
-            Delivering to Indiranagar · Genie is tracking updates
+            Delivering to {locality} · Genie is tracking updates
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              cancelOrder(order.id)
-              showToast('Order cancelled')
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-xs font-semibold text-danger transition hover:bg-danger-soft"
-          >
-            <X size={13} />
-            Cancel order
-          </button>
+          {cancellable && (
+            <button
+              type="button"
+              onClick={() => {
+                void cancelOrder(order.id).then((res) => {
+                  showToast(res.ok ? 'Order cancelled' : (res.error ?? 'Could not cancel order'))
+                })
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-danger shadow-soft transition hover:bg-danger-soft"
+            >
+              <X size={13} />
+              Cancel order
+            </button>
+          )}
         </div>
       )}
     </article>
@@ -202,7 +206,7 @@ function OrderCard({ order, index }: { order: Order; index: number }) {
 function QuickAddRow({ dish, onAdd }: { dish: Dish; onAdd: () => void }) {
   const restaurant = restaurantById.get(dish.restaurant_id)
   return (
-    <div className="flex items-center gap-3 rounded-[20px] border border-line-soft bg-paper/70 p-2.5">
+    <div className="flex items-center gap-3 rounded-[20px] bg-paper/80 p-2.5">
       <FoodImage
         dish={dish}
         cuisine={restaurant?.cuisine}
@@ -231,6 +235,7 @@ function QuickAddRow({ dish, onAdd }: { dish: Dish; onAdd: () => void }) {
 
 export function OrdersPage() {
   const orders = useCartStore((state) => state.orders)
+  const fetchOrders = useCartStore((state) => state.fetchOrders)
   const addDish = useCartStore((state) => state.addDish)
   const clearCart = useCartStore((state) => state.clearCart)
   const setActivePage = useUiStore((state) => state.setActivePage)
@@ -239,6 +244,22 @@ export function OrdersPage() {
   const allergens = useProfileStore((state) => state.allergens)
   const locality = useProfileStore((state) => state.locality)
   const city = useProfileStore((state) => state.city)
+
+  useEffect(() => {
+    void fetchOrders()
+  }, [fetchOrders])
+
+  const hasActiveOrder = orders.some(
+    (order) => order.status !== 'DELIVERED' && order.status !== 'CANCELLED',
+  )
+
+  useEffect(() => {
+    if (!hasActiveOrder) return
+    const interval = window.setInterval(() => {
+      void fetchOrders()
+    }, 10_000)
+    return () => window.clearInterval(interval)
+  }, [hasActiveOrder, fetchOrders])
 
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
   const quickPicks = useMemo(
@@ -264,16 +285,20 @@ export function OrdersPage() {
     : []
   const canReorder = latestDishes.length > 0 && latest?.status !== 'CANCELLED'
 
-  const handleQuickAdd = (dish: Dish) => {
-    addDish(dish, 1)
-    showToast(`${dish.name} added to cart`)
+  const handleQuickAdd = async (dish: Dish) => {
+    const result = await addDish(dish, 1)
+    showToast(result.ok ? `${dish.name} added to cart` : (result.error ?? 'Could not add dish'))
   }
 
-  const handleReorder = () => {
+  const handleReorder = async () => {
     if (!latest || latestDishes.length === 0) return
-    clearCart()
+    await clearCart()
     for (const entry of latestDishes) {
-      addDish(entry.dish, entry.item.quantity)
+      const result = await addDish(entry.dish, entry.item.quantity)
+      if (!result.ok) {
+        showToast(result.error ?? 'Could not restore basket')
+        return
+      }
     }
     showToast(`${latest.restaurantName} basket restored`)
     setActivePage('cart')
@@ -295,7 +320,7 @@ export function OrdersPage() {
             <button
               type="button"
               onClick={() => setActivePage('home')}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-card px-4 text-xs font-semibold text-pine transition hover:bg-mist"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist"
             >
               Order more food
               <ArrowRight size={14} />
@@ -304,8 +329,8 @@ export function OrdersPage() {
         </div>
 
         {orders.length === 0 ? (
-          <div className="mt-6 grid flex-1 gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
-            <div className="rise-in flex min-h-[380px] flex-col items-center justify-center rounded-[30px] border border-dashed border-line bg-card px-6 py-12 text-center">
+          <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
+            <div className="rise-in flex min-h-[460px] flex-col items-center justify-center rounded-[30px] bg-card px-6 py-10 text-center shadow-card">
               <span className="flex size-14 items-center justify-center rounded-[22px] bg-mist text-pine">
                 <ReceiptText size={24} />
               </span>
@@ -328,13 +353,13 @@ export function OrdersPage() {
                 <button
                   type="button"
                   onClick={() => setActivePage('genie')}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-full border border-line bg-card px-5 text-sm font-semibold text-pine transition hover:bg-mist"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-full bg-mist/70 px-5 text-sm font-semibold text-pine transition hover:bg-mist"
                 >
                   <Sparkles size={14} className="text-amber" />
                   Ask Genie
                 </button>
               </div>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-line-soft pt-5 text-[11px] text-ink-soft">
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-[20px] bg-paper/70 px-4 py-3 text-[11px] text-ink-soft">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
                     1
@@ -354,11 +379,58 @@ export function OrdersPage() {
                   Reorder in one tap
                 </span>
               </div>
+
+              <div className="mt-7 w-full max-w-[430px] rounded-[24px] bg-paper/70 p-4 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold text-ink">Live tracking preview</p>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-mist px-2 py-0.5 text-[10px] font-semibold text-pine">
+                    <span className="size-1.5 rounded-full bg-online" />
+                    Preparing
+                  </span>
+                </div>
+                <div className="mt-3.5 flex items-center">
+                  {['Placed', 'Accepted', 'Preparing', 'On the way'].map((label, step) => (
+                    <div key={label} className="flex flex-1 items-center last:flex-none">
+                      <div className="flex flex-col items-center gap-1">
+                        <span
+                          className={cn(
+                            'flex size-5 items-center justify-center rounded-full text-[9px] font-semibold',
+                            step <= 2
+                              ? 'bg-pine text-paper'
+                              : 'bg-mist text-ink-soft/60',
+                          )}
+                        >
+                          {step < 2 ? <Check size={10} strokeWidth={3} /> : step + 1}
+                        </span>
+                        <span
+                          className={cn(
+                            'text-[9.5px] leading-tight',
+                            step <= 2 ? 'font-semibold text-ink' : 'text-ink-soft/60',
+                          )}
+                        >
+                          {label}
+                        </span>
+                      </div>
+                      {step < 3 && (
+                        <span
+                          className={cn(
+                            'mx-1.5 mb-3 h-0.5 flex-1 rounded-full',
+                            step < 2 ? 'bg-pine' : 'bg-mist-deep/60',
+                          )}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-[10.5px] leading-relaxed text-ink-soft">
+                  Every order shows these stages, with Genie watching for delays.
+                </p>
+              </div>
             </div>
 
             <aside className="flex flex-col gap-4">
               <section
-                className="rise-in rounded-[28px] border border-line bg-card p-5"
+                className="rise-in rounded-[28px] bg-card p-5 shadow-card"
                 style={{ animationDelay: '80ms' }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -391,7 +463,7 @@ export function OrdersPage() {
               </section>
 
               <section
-                className="rise-in rounded-[28px] border border-line bg-card p-5"
+                className="rise-in rounded-[28px] bg-card p-5 shadow-card"
                 style={{ animationDelay: '140ms' }}
               >
                 <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
@@ -411,7 +483,7 @@ export function OrdersPage() {
           <>
             <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div
-                className="rise-in flex items-center gap-3 rounded-[22px] border border-line bg-card p-4"
+                className="rise-in flex items-center gap-3 rounded-[22px] bg-card p-4 shadow-soft"
                 style={{ animationDelay: '40ms' }}
               >
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
@@ -425,7 +497,7 @@ export function OrdersPage() {
                 </div>
               </div>
               <div
-                className="rise-in flex items-center gap-3 rounded-[22px] border border-line bg-card p-4"
+                className="rise-in flex items-center gap-3 rounded-[22px] bg-card p-4 shadow-soft"
                 style={{ animationDelay: '90ms' }}
               >
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
@@ -441,7 +513,7 @@ export function OrdersPage() {
                 </div>
               </div>
               <div
-                className="rise-in flex items-center gap-3 rounded-[22px] border border-line bg-card p-4"
+                className="rise-in flex items-center gap-3 rounded-[22px] bg-card p-4 shadow-soft"
                 style={{ animationDelay: '140ms' }}
               >
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
@@ -459,14 +531,14 @@ export function OrdersPage() {
             <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
               <div className="space-y-4">
                 {orders.map((order, index) => (
-                  <OrderCard key={order.id} order={order} index={index} />
+                  <OrderCard key={order.id} order={order} index={index} locality={locality} />
                 ))}
               </div>
 
               <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
                 {canReorder && latest && (
                   <section
-                    className="rise-in rounded-[26px] border border-line bg-card p-5"
+                    className="rise-in rounded-[26px] bg-card p-5 shadow-card"
                     style={{ animationDelay: '80ms' }}
                   >
                     <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
@@ -476,7 +548,7 @@ export function OrdersPage() {
                     <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
                       Your last basket from {latest.restaurantName}.
                     </p>
-                    <div className="mt-3.5 space-y-1.5 rounded-[18px] border border-line-soft bg-paper/70 p-3">
+                    <div className="mt-3.5 space-y-1.5 rounded-[18px] bg-paper/80 p-3">
                       {latestDishes.map(({ item }) => (
                         <div
                           key={item.dishId}
@@ -504,7 +576,7 @@ export function OrdersPage() {
                 )}
 
                 <section
-                  className="rise-in rounded-[26px] border border-line bg-card p-5"
+                  className="rise-in rounded-[26px] bg-card p-5 shadow-card"
                   style={{ animationDelay: '140ms' }}
                 >
                   <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">

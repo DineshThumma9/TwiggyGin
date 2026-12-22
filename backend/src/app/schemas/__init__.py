@@ -7,7 +7,7 @@ from app.schemas.auth import (
     UpdateProfileRequest,
     UserRead,
 )
-from app.schemas.catalog import DishRead, MenuResponse, RestaurantRead
+from app.schemas.catalog import CatalogDishRead, DishRead, MenuResponse, RestaurantRead
 from app.schemas.commerce import (
     CartItemAdd,
     CartItemRead,
@@ -24,6 +24,7 @@ __all__ = [
     "CartItemRead",
     "CartItemUpdate",
     "CartRead",
+    "CatalogDishRead",
     "DishRead",
     "EvalTokenRequest",
     "EvalTokenResponse",

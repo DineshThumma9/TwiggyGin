@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
 import {
   ArrowRight,
   Check,
+  LogOut,
   Mail,
   MapPin,
   Moon,
@@ -18,8 +20,10 @@ import {
   dietOptions,
   useProfileStore,
 } from '@/stores/profile-store'
+import { useAuthStore } from '@/stores/auth-store'
 import { useThemeStore, type Theme } from '@/stores/theme-store'
 import { useUiStore } from '@/stores/ui-store'
+import { handleAppLinkClick, navigate } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
 
 const mcpTools = [
@@ -49,12 +53,37 @@ export function ProfilePage() {
   const setDiet = useProfileStore((state) => state.setDiet)
   const toggleAllergen = useProfileStore((state) => state.toggleAllergen)
   const setDefaultBudget = useProfileStore((state) => state.setDefaultBudget)
+  const isSaving = useProfileStore((state) => state.isSaving)
+  const loadProfile = useProfileStore((state) => state.loadProfile)
+  const savePreferences = useProfileStore((state) => state.savePreferences)
 
   const theme = useThemeStore((state) => state.theme)
   const setTheme = useThemeStore((state) => state.setTheme)
 
   const setActivePage = useUiStore((state) => state.setActivePage)
   const showToast = useUiStore((state) => state.showToast)
+
+  const authStatus = useAuthStore((state) => state.status)
+  const signOut = useAuthStore((state) => state.signOut)
+  const isSignedIn = authStatus === 'authenticated'
+
+  useEffect(() => {
+    void loadProfile()
+  }, [loadProfile])
+
+  const handleSave = async () => {
+    const result = await savePreferences()
+    if (result.ok) {
+      showToast(isSignedIn ? 'Preferences saved to your account' : 'Preferences saved for Genie')
+    } else {
+      showToast(result.error ?? 'Could not save preferences')
+    }
+  }
+
+  const handleSignOut = () => {
+    signOut()
+    navigate('/login')
+  }
 
   const initial = name.trim().charAt(0).toUpperCase() || 'A'
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
@@ -73,7 +102,7 @@ export function ProfilePage() {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-5">
-            <section className="rise-in rounded-[28px] border border-line bg-card p-5 sm:p-6">
+            <section className="rise-in rounded-[28px] bg-card p-5 shadow-card sm:p-6">
               <div className="flex flex-wrap items-center gap-4">
                 <span className="flex size-16 shrink-0 items-center justify-center rounded-[22px] bg-pine font-display text-[28px] font-bold text-paper">
                   {initial}
@@ -85,7 +114,7 @@ export function ProfilePage() {
                     </h2>
                     <span className="inline-flex items-center gap-1 rounded-full bg-mist px-2.5 py-1 text-[10.5px] font-semibold text-pine">
                       <Sparkles size={10} className="text-amber" />
-                      Genie profile
+                      {isSignedIn ? 'Account synced' : 'Demo profile'}
                     </span>
                   </div>
                   <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
@@ -100,10 +129,52 @@ export function ProfilePage() {
                   </p>
                 </div>
               </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-paper/70 px-4 py-3">
+                {isSignedIn ? (
+                  <>
+                    <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
+                      <ShieldCheck size={13} className="shrink-0 text-pine" />
+                      Signed in as <span className="font-semibold text-ink">{email}</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-ink shadow-soft transition hover:bg-mist hover:text-pine"
+                    >
+                      <LogOut size={13} />
+                      Sign out
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="max-w-[40ch] text-[11px] leading-relaxed text-ink-soft">
+                      You&apos;re browsing with a local demo profile. Sign in to sync your cart and
+                      food rules.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href="/login"
+                        onClick={(event) => handleAppLinkClick(event, '/login')}
+                        className="inline-flex h-9 items-center rounded-full bg-card px-3.5 text-xs font-semibold text-ink shadow-soft transition hover:bg-mist hover:text-pine"
+                      >
+                        Sign in
+                      </a>
+                      <a
+                        href="/signup"
+                        onClick={(event) => handleAppLinkClick(event, '/signup')}
+                        className="inline-flex h-9 items-center rounded-full bg-pine px-3.5 text-xs font-semibold text-paper transition hover:bg-pine-soft"
+                      >
+                        Create account
+                      </a>
+                    </div>
+                  </>
+                )}
+              </div>
             </section>
 
             <section
-              className="rise-in rounded-[28px] border border-line bg-card p-5 sm:p-6"
+              className="rise-in rounded-[28px] bg-card p-5 shadow-card sm:p-6"
               style={{ animationDelay: '70ms' }}
             >
               <div>
@@ -130,10 +201,10 @@ export function ProfilePage() {
                         onClick={() => setDiet(option.id)}
                         aria-pressed={active}
                         className={cn(
-                          'rounded-2xl border px-3 py-3 text-left transition duration-200',
+                          'rounded-2xl px-3 py-3 text-left transition duration-200',
                           active
-                            ? 'border-pine/35 bg-mist shadow-[inset_0_0_0_1px_rgba(22,84,63,0.12)]'
-                            : 'border-line bg-card hover:border-pine/20 hover:bg-paper',
+                            ? 'bg-mist text-pine shadow-soft'
+                            : 'bg-paper hover:bg-mist/60',
                         )}
                       >
                         <span className="flex items-center justify-between gap-1">
@@ -173,10 +244,10 @@ export function ProfilePage() {
                         onClick={() => toggleAllergen(option.id)}
                         aria-pressed={active}
                         className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition duration-200',
+                          'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition duration-200',
                           active
-                            ? 'border-warn-border bg-warn-soft text-warn'
-                            : 'border-line bg-card text-ink-soft hover:border-pine/25 hover:text-pine',
+                            ? 'bg-amber text-[#1c1408] shadow-soft'
+                            : 'bg-paper text-ink-soft hover:bg-mist hover:text-pine',
                         )}
                       >
                         {active && <Check size={12} strokeWidth={2.8} />}
@@ -213,24 +284,25 @@ export function ProfilePage() {
                 </div>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-5">
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-paper/70 px-4 py-3">
                 <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
                   <ShieldCheck size={13} className="text-pine" />
                   Changes apply to your next Genie request.
                 </p>
                 <button
                   type="button"
-                  onClick={() => showToast('Preferences saved for Genie')}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft"
+                  disabled={isSaving}
+                  onClick={() => void handleSave()}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-60"
                 >
                   <Check size={14} strokeWidth={2.5} />
-                  Save preferences
+                  {isSaving ? 'Saving…' : 'Save preferences'}
                 </button>
               </div>
             </section>
 
             <section
-              className="rise-in rounded-[28px] border border-line bg-card p-5 sm:p-6"
+              className="rise-in rounded-[28px] bg-card p-5 shadow-card sm:p-6"
               style={{ animationDelay: '140ms' }}
             >
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -243,7 +315,7 @@ export function ProfilePage() {
                   </p>
                 </div>
                 <div
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-paper p-1"
+                  className="inline-flex items-center gap-1 rounded-full bg-paper p-1"
                   role="group"
                   aria-label="Theme"
                 >
@@ -259,8 +331,8 @@ export function ProfilePage() {
                         className={cn(
                           'inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold transition duration-200',
                           active
-                            ? 'bg-card text-pine shadow-[0_4px_12px_-6px_rgba(22,84,63,0.5)] ring-1 ring-line'
-                            : 'text-ink-soft hover:text-ink',
+                            ? 'bg-card text-pine shadow-soft'
+                            : 'text-ink-soft hover:bg-card/60 hover:text-ink',
                         )}
                       >
                         <Icon size={13} />
@@ -275,7 +347,7 @@ export function ProfilePage() {
 
           <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
             <section
-              className="rise-in rounded-[28px] border border-line bg-card p-5"
+              className="rise-in rounded-[28px] bg-card p-5 shadow-card"
               style={{ animationDelay: '90ms' }}
             >
               <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink">
@@ -328,7 +400,7 @@ export function ProfilePage() {
             </section>
 
             <section
-              className="rise-in rounded-[28px] border border-line bg-card p-5"
+              className="rise-in rounded-[28px] bg-card p-5 shadow-card"
               style={{ animationDelay: '150ms' }}
             >
               <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
@@ -343,7 +415,7 @@ export function ProfilePage() {
             </section>
 
             <section
-              className="rise-in rounded-[28px] border border-line bg-card p-5"
+              className="rise-in rounded-[28px] bg-card p-5 shadow-card"
               style={{ animationDelay: '210ms' }}
             >
               <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">

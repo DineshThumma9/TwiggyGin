@@ -4,13 +4,14 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.exceptions import NotFoundError
 from app.models import DietType, Dish, Restaurant, User, VegType, normalize_allergens
-from app.schemas import DishRead, MenuResponse, RestaurantRead
+from app.schemas import CatalogDishRead, DishRead, MenuResponse, RestaurantRead
 from app.services.guardrails import (
     check_diet_allowed,
     estimate_eta_mins,
     estimate_travel_mins,
     find_allergen_conflicts,
     haversine_km,
+    resolve_city_coords,
 )
 
 
@@ -209,3 +210,98 @@ async def get_menu(
         restaurant=_build_restaurant_read(restaurant, user=user, min_prep_minutes=min_prep),
         dishes=filtered,
     )
+
+
+async def search_dishes(
+    session: AsyncSession,
+    *,
+    user: User | None = None,
+    city: str | None = None,
+    query: str | None = None,
+    veg_type: VegType | None = None,
+    jain_only: bool = False,
+    diet: DietType | None = None,
+    exclude_allergens: list[str] | None = None,
+    max_price: int | None = None,
+    min_rating: float | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    max_eta_mins: int | None = None,
+    open_only: bool = True,
+    sort_by: str = "rating",
+    limit: int = 24,
+    offset: int = 0,
+) -> list[CatalogDishRead]:
+    stmt = select(Dish, Restaurant).join(Restaurant, Dish.restaurant_id == Restaurant.id)
+
+    effective_city = city or (user.city if user is not None else None)
+    if effective_city:
+        stmt = stmt.where(func.lower(Restaurant.city) == effective_city.strip().lower())
+    if open_only:
+        stmt = stmt.where(Restaurant.is_open.is_(True))
+    if veg_type is not None:
+        stmt = stmt.where(Dish.veg_type == veg_type)
+    if jain_only:
+        stmt = stmt.where(Dish.jain_friendly.is_(True))
+    if max_price is not None:
+        stmt = stmt.where(Dish.price <= max_price)
+    if min_rating is not None:
+        stmt = stmt.where(Dish.rating >= min_rating)
+    if min_spice is not None:
+        stmt = stmt.where(Dish.spice_level >= min_spice)
+    if max_spice is not None:
+        stmt = stmt.where(Dish.spice_level <= max_spice)
+    if query:
+        pattern = f"%{query.strip().lower()}%"
+        stmt = stmt.where(
+            func.lower(Dish.name).like(pattern)
+            | func.lower(Restaurant.name).like(pattern)
+            | func.lower(Restaurant.cuisine).like(pattern)
+        )
+
+    rows = list((await session.exec(stmt)).all())
+    blocked_allergens = normalize_allergens(exclude_allergens)
+    ref_lat, ref_lng = (
+        (user.lat, user.lng)
+        if user is not None
+        else resolve_city_coords(effective_city or "Bengaluru")
+    )
+
+    items: list[CatalogDishRead] = []
+    for dish, restaurant in rows:
+        if diet is not None and not check_diet_allowed(diet, dish):
+            continue
+        if blocked_allergens and find_allergen_conflicts(blocked_allergens, dish.allergens):
+            continue
+        distance_km = haversine_km(ref_lat, ref_lng, restaurant.lat, restaurant.lng)
+        eta_mins = dish.prep_minutes + estimate_travel_mins(distance_km)
+        if max_eta_mins is not None and eta_mins > max_eta_mins:
+            continue
+        items.append(
+            CatalogDishRead(
+                id=dish.id,
+                restaurant_id=dish.restaurant_id,
+                name=dish.name,
+                veg_type=dish.veg_type,
+                jain_friendly=dish.jain_friendly,
+                spice_level=dish.spice_level,
+                allergens=dish.allergens,
+                price=dish.price,
+                prep_minutes=dish.prep_minutes,
+                rating=dish.rating,
+                eta_mins=eta_mins,
+                restaurant_name=restaurant.name,
+                restaurant_cuisine=restaurant.cuisine,
+                restaurant_city=restaurant.city,
+                restaurant_is_open=restaurant.is_open,
+            )
+        )
+
+    if sort_by == "price":
+        items.sort(key=lambda item: (item.price, -item.rating, item.name))
+    elif sort_by == "eta":
+        items.sort(key=lambda item: (item.eta_mins if item.eta_mins is not None else 10_000, -item.rating))
+    else:
+        items.sort(key=lambda item: (-item.rating, item.price, item.name))
+
+    return items[offset : offset + limit]

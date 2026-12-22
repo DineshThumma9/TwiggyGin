@@ -1,10 +1,13 @@
 import { apiRequest, type ApiCallOptions } from '../http'
 import {
+  catalogDishListSchema,
+  dishSearchParamsSchema,
   menuQuerySchema,
   menuResponseSchema,
   restaurantListSchema,
   restaurantSchema,
   restaurantSearchParamsSchema,
+  type DishSearchParams,
   type MenuQuery,
   type RestaurantSearchParams,
 } from '../schemas/catalog'
@@ -36,4 +39,9 @@ export function getMenu(
     `/api/restaurants/${encodeURIComponent(restaurantId)}/menu`,
     { ...options, query },
   )
+}
+
+export function searchDishes(params: DishSearchParams = {}, options: ApiCallOptions = {}) {
+  const query = dishSearchParamsSchema.parse(params)
+  return apiRequest(catalogDishListSchema, '/api/dishes', { ...options, query })
 }

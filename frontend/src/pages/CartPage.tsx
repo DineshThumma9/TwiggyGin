@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   Clock,
@@ -21,6 +22,7 @@ import { VegTypeMark } from '@/components/food/VegTypeMark'
 import type { Dish } from '@/api/schemas/catalog'
 import { formatRupees, restaurantById } from '@/data/demo-catalog'
 import { pickDishesForProfile } from '@/lib/dish-picks'
+import { getStoredToken } from '@/lib/token-storage'
 import {
   cartCount,
   cartSubtotal,
@@ -31,11 +33,26 @@ import { useUiStore } from '@/stores/ui-store'
 
 export function CartPage() {
   const lines = useCartStore((state) => state.lines)
+  const preview = useCartStore((state) => state.preview)
+  const isSubmitting = useCartStore((state) => state.isSubmitting)
+  const lastError = useCartStore((state) => state.lastError)
+  const fetchCart = useCartStore((state) => state.fetchCart)
   const addDish = useCartStore((state) => state.addDish)
   const increment = useCartStore((state) => state.increment)
   const decrement = useCartStore((state) => state.decrement)
   const removeLine = useCartStore((state) => state.removeLine)
+  const clearCart = useCartStore((state) => state.clearCart)
+  const previewCheckout = useCartStore((state) => state.previewCheckout)
+  const clearPreview = useCartStore((state) => state.clearPreview)
+  const confirmCheckout = useCartStore((state) => state.confirmCheckout)
   const placeOrder = useCartStore((state) => state.placeOrder)
+
+  const [highValueConfirmed, setHighValueConfirmed] = useState(false)
+  const hasToken = Boolean(getStoredToken())
+
+  useEffect(() => {
+    void fetchCart()
+  }, [fetchCart])
 
   const budget = useProfileStore((state) => state.defaultBudget)
   const diet = useProfileStore((state) => state.diet)
@@ -70,15 +87,48 @@ export function CartPage() {
     [diet, allergens, firstLine, lines],
   )
 
-  const handleQuickAdd = (dish: Dish) => {
+  const handleQuickAdd = async (dish: Dish) => {
     const otherRestaurant =
       lines.length > 0 && lines[0].restaurantId !== dish.restaurant_id
-    addDish(dish, 1)
+    const result = await addDish(dish, 1)
+    if (!result.ok) {
+      showToast(result.error ?? 'Could not add dish')
+      return
+    }
     showToast(
-      otherRestaurant
+      otherRestaurant && !hasToken
         ? `Started a new basket at ${restaurantById.get(dish.restaurant_id)?.name ?? 'this kitchen'}`
         : `${dish.name} added to cart`,
     )
+  }
+
+  const handlePreviewCheckout = async () => {
+    if (!hasToken) {
+      const order = placeOrder()
+      if (!order) return
+      showToast(`Order placed · ${formatRupees(order.totalAmount)}`)
+      setActivePage('orders')
+      return
+    }
+    setHighValueConfirmed(false)
+    const result = await previewCheckout()
+    if (!result.ok) {
+      showToast(result.error ?? 'Could not preview order')
+    }
+  }
+
+  const handleConfirmOrder = async () => {
+    if (!preview) return
+    const result = await confirmCheckout(
+      preview.requires_high_value_confirm ? highValueConfirmed : false,
+    )
+    if (!result.ok || !result.order) {
+      showToast(result.error ?? 'Could not place order')
+      return
+    }
+    setHighValueConfirmed(false)
+    showToast(`Order placed · ${formatRupees(result.order.totalAmount)}`)
+    setActivePage('orders')
   }
 
   const vegOnly = lines.every((line) => line.vegType === 'veg')
@@ -100,7 +150,7 @@ export function CartPage() {
           </div>
 
           <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="rise-in flex min-h-[330px] flex-col items-center justify-center rounded-[30px] border border-dashed border-line bg-card px-6 py-10 text-center">
+            <div className="rise-in flex min-h-[330px] flex-col items-center justify-center rounded-[30px] bg-card px-6 py-10 text-center shadow-card">
               <span className="flex size-14 items-center justify-center rounded-[22px] bg-mist text-pine">
                 <ShoppingBag size={24} />
               </span>
@@ -123,13 +173,13 @@ export function CartPage() {
                 <button
                   type="button"
                   onClick={() => setActivePage('genie')}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-full border border-line bg-card px-5 text-sm font-semibold text-pine transition hover:bg-mist"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-full bg-mist/70 px-5 text-sm font-semibold text-pine transition hover:bg-mist"
                 >
                   <Sparkles size={14} className="text-amber" />
                   Ask Genie
                 </button>
               </div>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-line-soft pt-5 text-[11px] text-ink-soft">
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-[20px] bg-paper/70 px-4 py-3 text-[11px] text-ink-soft">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
                     1
@@ -177,7 +227,7 @@ export function CartPage() {
               </div>
 
               <div
-                className="rise-in rounded-[26px] border border-line bg-card p-5"
+                className="rise-in rounded-[26px] bg-card p-5 shadow-card"
                 style={{ animationDelay: '140ms' }}
               >
                 <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
@@ -227,7 +277,7 @@ export function CartPage() {
                 <button
                   type="button"
                   onClick={() => setActivePage('home')}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-xs font-semibold text-pine transition hover:bg-mist"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-paper px-3.5 text-xs font-semibold text-pine transition hover:bg-mist"
                 >
                   See all dishes
                   <ArrowRight size={13} />
@@ -265,7 +315,7 @@ export function CartPage() {
           <button
             type="button"
             onClick={() => setActivePage('home')}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-card px-4 text-xs font-semibold text-pine transition hover:bg-mist"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-paper px-4 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist"
           >
             Add more food
             <Plus size={14} />
@@ -274,7 +324,7 @@ export function CartPage() {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_350px]">
           <div className="space-y-4">
-            <div className="rise-in flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-line bg-card p-4 sm:px-5">
+            <div className="rise-in flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-card p-4 shadow-soft sm:px-5">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mist font-display text-xl font-bold text-pine">
                   {firstLine.restaurantName.charAt(0)}
@@ -306,7 +356,7 @@ export function CartPage() {
             {lines.map((line, index) => (
               <article
                 key={line.dishId}
-                className="rise-in rounded-[24px] border border-line bg-card p-3.5 sm:p-4"
+                className="rise-in rounded-[24px] bg-card p-3.5 shadow-soft sm:p-4"
                 style={{ animationDelay: `${60 + index * 55}ms` }}
               >
                 <div className="flex gap-3.5">
@@ -355,7 +405,7 @@ export function CartPage() {
                     </div>
 
                     <div className="mt-auto flex items-end justify-between gap-3 pt-3">
-                      <div className="inline-flex items-center rounded-full border border-line bg-paper">
+                      <div className="inline-flex items-center rounded-full bg-paper">
                         <button
                           type="button"
                           onClick={() => decrement(line.dishId)}
@@ -411,7 +461,7 @@ export function CartPage() {
             )}
 
             <div
-              className="rise-in flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[24px] border border-line bg-card px-4 py-3.5 text-[11px] text-ink-soft"
+              className="rise-in flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[24px] bg-card px-4 py-3.5 text-[11px] text-ink-soft shadow-soft"
               style={{ animationDelay: '220ms' }}
             >
               <span className="inline-flex items-center gap-1.5">
@@ -430,7 +480,7 @@ export function CartPage() {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
-            <div className="rise-in rounded-[28px] border border-line bg-card p-5 shadow-[0_22px_50px_-38px_rgba(22,84,63,0.55)]">
+            <div className="rise-in rounded-[28px] bg-card p-5 shadow-card">
               <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
                 Order summary
               </h2>
@@ -444,7 +494,7 @@ export function CartPage() {
                   <span>Delivery</span>
                   <span className="font-semibold text-pine">Free</span>
                 </div>
-                <div className="flex items-end justify-between border-t border-line pt-3.5">
+                <div className="mt-3 flex items-end justify-between rounded-[18px] bg-paper px-3.5 py-3">
                   <span className="text-sm font-semibold text-ink">To pay</span>
                   <span className="font-display text-[30px] leading-none font-bold tracking-[-0.03em] text-ink tabular-nums">
                     {formatRupees(subtotal)}
@@ -452,37 +502,37 @@ export function CartPage() {
                 </div>
               </div>
 
-              <div className="mt-5 rounded-[20px] border border-line-soft bg-paper p-3.5">
+              <div className="mt-5 rounded-[20px] bg-paper p-3.5">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft">
                   <ShieldCheck size={13} className="text-pine" />
                   Guardrails before you pay
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
                       vegOnly
-                        ? 'border-mist-deep bg-mist text-pine'
-                        : 'border-warn-border bg-warn-soft text-warn'
+                        ? 'bg-mist text-pine'
+                        : 'bg-warn-soft text-warn'
                     }`}
                   >
                     {vegOnly && <Check size={10} strokeWidth={2.8} />}
                     {vegOnly ? 'Veg only' : `Diet: ${diet}`}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
                       peanutFree
-                        ? 'border-mist-deep bg-mist text-pine'
-                        : 'border-warn-border bg-warn-soft text-warn'
+                        ? 'bg-mist text-pine'
+                        : 'bg-warn-soft text-warn'
                     }`}
                   >
                     {peanutFree && <Check size={10} strokeWidth={2.8} />}
                     {peanutFree ? 'Peanut-free' : 'Contains peanut'}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${
                       withinBudget
-                        ? 'border-mist-deep bg-mist text-pine'
-                        : 'border-warn-border bg-warn-soft text-warn'
+                        ? 'bg-mist text-pine'
+                        : 'bg-warn-soft text-warn'
                     }`}
                   >
                     {withinBudget && <Check size={10} strokeWidth={2.8} />}
@@ -491,19 +541,90 @@ export function CartPage() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const order = placeOrder()
-                  if (!order) return
-                  showToast(`Order placed · ${formatRupees(order.totalAmount)}`)
-                  setActivePage('orders')
-                }}
-                className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-pine text-sm font-semibold text-paper transition hover:bg-pine-soft"
-              >
-                Place order · {formatRupees(subtotal)}
-                <ArrowRight size={15} />
-              </button>
+              {lastError && (
+                <div className="mt-4 flex items-start gap-2 rounded-[16px] bg-danger-soft px-3 py-2.5 text-xs font-medium text-danger">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <span>{lastError}</span>
+                </div>
+              )}
+
+              {preview ? (
+                <div className="mt-4 space-y-3 rounded-[20px] bg-paper p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink">Ready to confirm</span>
+                    <span className="font-mono text-[10.5px] text-ink-soft">
+                      #{preview.confirmation_id.slice(0, 8)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-ink-soft">
+                    {preview.restaurant_name} · {formatRupees(preview.total_amount)} · ETA{' '}
+                    {preview.eta_mins} min
+                  </p>
+                  {preview.requires_high_value_confirm && (
+                    <label className="flex cursor-pointer items-start gap-2 rounded-[14px] bg-warn-soft p-2.5 text-[11px] font-medium text-warn">
+                      <input
+                        type="checkbox"
+                        checked={highValueConfirmed}
+                        onChange={(event) => setHighValueConfirmed(event.target.checked)}
+                        className="mt-0.5 accent-pine"
+                      />
+                      <span>
+                        This order exceeds ₹2,000. I confirm placing an order for{' '}
+                        {formatRupees(preview.total_amount)}.
+                      </span>
+                    </label>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={clearPreview}
+                      className="inline-flex h-10 flex-1 items-center justify-center rounded-full bg-card text-xs font-semibold text-ink-soft transition hover:bg-mist"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        isSubmitting || (preview.requires_high_value_confirm && !highValueConfirmed)
+                      }
+                      onClick={() => void handleConfirmOrder()}
+                      className="inline-flex h-10 flex-[1.5] items-center justify-center gap-1.5 rounded-full bg-pine text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-50"
+                    >
+                      {isSubmitting ? 'Placing…' : 'Confirm order'}
+                      <Check size={14} strokeWidth={2.6} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handlePreviewCheckout()}
+                  className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-pine text-sm font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-60"
+                >
+                  {isSubmitting
+                    ? 'Checking order…'
+                    : hasToken
+                      ? `Preview order · ${formatRupees(subtotal)}`
+                      : `Place order · ${formatRupees(subtotal)}`}
+                  <ArrowRight size={15} />
+                </button>
+              )}
+
+              {hasToken && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void clearCart().then((res) => {
+                      showToast(res.ok ? 'Basket cleared' : (res.error ?? 'Could not clear basket'))
+                    })
+                  }}
+                  className="mt-2.5 flex h-9 w-full items-center justify-center rounded-full text-xs font-semibold text-ink-soft transition hover:bg-paper hover:text-danger"
+                >
+                  Clear basket
+                </button>
+              )}
               <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-ink-soft">
                 <span className="inline-flex items-center gap-1.5">
                   <Lock size={11} />
@@ -514,7 +635,7 @@ export function CartPage() {
             </div>
 
             <div
-              className="rise-in rounded-[24px] border border-line bg-card p-4"
+              className="rise-in rounded-[24px] bg-card p-4 shadow-soft"
               style={{ animationDelay: '90ms' }}
             >
               <div className="flex items-start gap-3">

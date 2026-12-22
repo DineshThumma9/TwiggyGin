@@ -290,6 +290,21 @@
     var(--paper);
 }
 
+.auth-brand-panel {
+  background:
+    radial-gradient(560px 380px at 92% 6%, rgba(227, 169, 74, 0.16), transparent 68%),
+    radial-gradient(640px 540px at 2% 92%, rgba(143, 203, 178, 0.16), transparent 72%),
+    linear-gradient(155deg, #103d2e 0%, #124433 48%, #0c3225 100%);
+}
+
+.auth-brand-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse at 50% 38%, black 12%, transparent 78%);
+}
+
 .genie-orb {
   background:
     radial-gradient(circle at 32% 28%, #ffffff 0%, #dcece4 38%, #a7cdbd 72%, #6fa98f 100%);

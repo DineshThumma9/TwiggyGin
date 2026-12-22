@@ -1,7 +1,16 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+import { getMe, updateMe } from '@/api/endpoints/auth'
+import { isApiError } from '@/api/errors'
 import type { Allergen, DietType } from '@/api/schemas/common'
+import type { User } from '@/api/schemas/auth'
+import { clearStoredToken, getStoredToken } from '@/lib/token-storage'
+
+interface ProfileSaveResult {
+  ok: boolean
+  error?: string
+}
 
 interface ProfileState {
   name: string
@@ -11,9 +20,15 @@ interface ProfileState {
   diet: DietType
   allergens: Allergen[]
   defaultBudget: number
+  isSaving: boolean
+  isAuthenticated: boolean
   setDiet: (diet: DietType) => void
   toggleAllergen: (allergen: Allergen) => void
   setDefaultBudget: (amount: number) => void
+  loadProfile: () => Promise<void>
+  savePreferences: () => Promise<ProfileSaveResult>
+  syncFromUser: (user: User) => void
+  clearAccount: () => void
 }
 
 export const allergenOptions: { id: Allergen; label: string }[] = [
@@ -33,16 +48,50 @@ export const dietOptions: { id: DietType; label: string; hint: string }[] = [
   { id: 'nonveg', label: 'Non-veg', hint: 'Everything' },
 ]
 
+const demoProfile = {
+  name: 'Aarav',
+  email: 'aarav@example.com',
+  city: 'Bengaluru',
+  locality: 'Indiranagar',
+  diet: 'veg' as DietType,
+  allergens: ['peanut'] as Allergen[],
+  defaultBudget: 300,
+}
+
+function displayNameFromEmail(email: string): string {
+  const localPart = email.split('@')[0]?.split('+')[0] ?? ''
+  const words = localPart.split(/[._-]+/).filter(Boolean)
+  if (words.length === 0) return 'Twiggy member'
+  return words
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ')
+}
+
+function localityFromUser(user: User): string {
+  const address = user.address.trim()
+  if (!address) return 'City centre'
+  return address.split(',')[0]?.trim() || address
+}
+
+function profileFieldsFromUser(user: User) {
+  return {
+    name: displayNameFromEmail(user.email),
+    email: user.email,
+    city: user.city,
+    locality: localityFromUser(user),
+    diet: user.diet,
+    allergens: user.allergens,
+    defaultBudget: user.default_budget,
+    isAuthenticated: true,
+  }
+}
+
 export const useProfileStore = create<ProfileState>()(
   persist(
-    (set) => ({
-      name: 'Aarav',
-      email: 'aarav@example.com',
-      city: 'Bengaluru',
-      locality: 'Indiranagar',
-      diet: 'veg',
-      allergens: ['peanut'],
-      defaultBudget: 300,
+    (set, get) => ({
+      ...demoProfile,
+      isSaving: false,
+      isAuthenticated: Boolean(getStoredToken()),
       setDiet: (diet) => set({ diet }),
       toggleAllergen: (allergen) =>
         set((state) => ({
@@ -52,6 +101,51 @@ export const useProfileStore = create<ProfileState>()(
         })),
       setDefaultBudget: (defaultBudget) =>
         set({ defaultBudget: Math.max(50, Math.min(5000, Math.round(defaultBudget) || 300)) }),
+      loadProfile: async () => {
+        if (!getStoredToken()) {
+          set({ isAuthenticated: false })
+          return
+        }
+        try {
+          const user = await getMe()
+          set(profileFieldsFromUser(user))
+        } catch (error) {
+          if (isApiError(error) && error.status === 401) {
+            clearStoredToken()
+            set({ isAuthenticated: false })
+          }
+        }
+      },
+      savePreferences: async () => {
+        const { city, locality, diet, allergens, defaultBudget } = get()
+        if (!getStoredToken()) {
+          set({ isAuthenticated: false })
+          return { ok: true }
+        }
+        set({ isSaving: true })
+        try {
+          const user = await updateMe({
+            city,
+            address: locality === city ? '' : locality,
+            diet,
+            allergens,
+            default_budget: defaultBudget,
+          })
+          set(profileFieldsFromUser(user))
+          return { ok: true }
+        } catch (error) {
+          return {
+            ok: false,
+            error: isApiError(error)
+              ? error.message
+              : 'Could not save preferences. Please try again.',
+          }
+        } finally {
+          set({ isSaving: false })
+        }
+      },
+      syncFromUser: (user) => set(profileFieldsFromUser(user)),
+      clearAccount: () => set({ ...demoProfile, isSaving: false, isAuthenticated: false }),
     }),
     {
       name: 'twiggy-genie-profile',

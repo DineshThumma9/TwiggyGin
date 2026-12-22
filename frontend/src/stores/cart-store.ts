@@ -1,11 +1,28 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-import type { Dish } from '@/api/schemas/catalog'
+import {
+  addToCart as apiAddToCart,
+  clearCart as apiClearCart,
+  getCart as apiGetCart,
+  removeCartItem as apiRemoveCartItem,
+  updateCartItem as apiUpdateCartItem,
+} from '@/api/endpoints/cart'
+import {
+  cancelOrder as apiCancelOrder,
+  listOrders as apiListOrders,
+  placeOrder as apiPlaceOrder,
+  previewOrder as apiPreviewOrder,
+} from '@/api/endpoints/orders'
+import { isApiError } from '@/api/errors'
+import type { CatalogDish, Dish } from '@/api/schemas/catalog'
+import type { Cart as ServerCart, Order as ServerOrder, OrderPreview } from '@/api/schemas/commerce'
 import type { Allergen, OrderStatus, VegType } from '@/api/schemas/common'
-import { restaurantById } from '@/data/demo-catalog'
+import { dishById, restaurantById } from '@/data/demo-catalog'
+import { getStoredToken } from '@/lib/token-storage'
 
 export interface CartLine {
+  itemId?: string
   dishId: string
   name: string
   restaurantId: string
@@ -43,16 +60,34 @@ export interface Order {
   items: OrderItem[]
 }
 
+export interface ActionResult {
+  ok: boolean
+  error?: string
+  code?: string
+}
+
 interface CartState {
   lines: CartLine[]
   orders: Order[]
-  addDish: (dish: Dish, quantity?: number) => void
-  increment: (dishId: string) => void
-  decrement: (dishId: string) => void
-  removeLine: (dishId: string) => void
-  clearCart: () => void
+  preview: OrderPreview | null
+  isLoadingCart: boolean
+  isLoadingOrders: boolean
+  isSubmitting: boolean
+  lastError: string | null
+  fetchCart: () => Promise<void>
+  fetchOrders: () => Promise<void>
+  syncFromServer: () => Promise<void>
+  resetLocalState: () => void
+  addDish: (dish: Dish | CatalogDish, quantity?: number) => Promise<ActionResult>
+  increment: (dishId: string) => Promise<ActionResult>
+  decrement: (dishId: string) => Promise<ActionResult>
+  removeLine: (dishId: string) => Promise<ActionResult>
+  clearCart: () => Promise<ActionResult>
+  previewCheckout: () => Promise<{ ok: boolean; preview?: OrderPreview; error?: string; code?: string }>
+  clearPreview: () => void
+  confirmCheckout: (confirmHighValue?: boolean) => Promise<{ ok: boolean; order?: Order; error?: string; code?: string }>
   placeOrder: () => Order | null
-  cancelOrder: (orderId: string) => void
+  cancelOrder: (orderId: string) => Promise<ActionResult>
 }
 
 function createId() {
@@ -61,17 +96,138 @@ function createId() {
     : `order-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+function mapServerCart(cart: ServerCart): CartLine[] {
+  const restaurantName = cart.restaurant_name ?? 'Twiggy kitchen'
+  const etaMins = cart.eta_mins ?? 28
+  return cart.items.map((item) => {
+    const knownRestaurant = restaurantById.get(item.restaurant_id)
+    return {
+      itemId: item.id,
+      dishId: item.dish_id,
+      name: item.dish_name,
+      restaurantId: item.restaurant_id,
+      restaurantName,
+      cuisine: knownRestaurant?.cuisine ?? '',
+      unitPrice: item.unit_price,
+      quantity: item.quantity,
+      vegType: item.veg_type,
+      spiceLevel: item.spice_level,
+      allergens: item.allergens,
+      etaMins,
+    }
+  })
+}
+
+function mapServerOrder(order: ServerOrder): Order {
+  const knownRestaurant = restaurantById.get(order.restaurant_id)
+  return {
+    id: order.id,
+    restaurantId: order.restaurant_id,
+    restaurantName: order.restaurant_name,
+    status: order.status,
+    totalAmount: order.total_amount,
+    etaMins: order.eta_mins,
+    createdAt: order.created_at,
+    cancelledAt: order.cancelled_at,
+    items: order.items.map((item) => {
+      const knownDish = dishById.get(item.dish_id)
+      return {
+        dishId: item.dish_id,
+        name: item.dish_name,
+        unitPrice: item.unit_price,
+        quantity: item.quantity,
+        lineTotal: item.line_total,
+        vegType: knownDish?.veg_type ?? 'veg',
+        spiceLevel: knownDish?.spice_level ?? 2,
+        allergens: knownDish?.allergens ?? [],
+        cuisine: knownRestaurant?.cuisine ?? '',
+      }
+    }),
+  }
+}
+
+function toActionError(error: unknown, fallback: string): ActionResult {
+  if (isApiError(error)) {
+    return { ok: false, error: error.message, code: error.code }
+  }
+  return { ok: false, error: fallback }
+}
+
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
       lines: [],
       orders: [],
-      addDish: (dish, quantity = 1) =>
+      preview: null,
+      isLoadingCart: false,
+      isLoadingOrders: false,
+      isSubmitting: false,
+      lastError: null,
+      fetchCart: async () => {
+        if (!getStoredToken()) return
+        set({ isLoadingCart: true, lastError: null })
+        try {
+          const cart = await apiGetCart()
+          set({ lines: mapServerCart(cart), isLoadingCart: false })
+        } catch (error) {
+          set({
+            isLoadingCart: false,
+            lastError: isApiError(error) ? error.message : 'Could not load cart.',
+          })
+        }
+      },
+      fetchOrders: async () => {
+        if (!getStoredToken()) return
+        set({ isLoadingOrders: true })
+        try {
+          const orders = await apiListOrders()
+          set({ orders: orders.map(mapServerOrder), isLoadingOrders: false })
+        } catch {
+          set({ isLoadingOrders: false })
+        }
+      },
+      syncFromServer: async () => {
+        if (!getStoredToken()) return
+        await Promise.all([get().fetchCart(), get().fetchOrders()])
+      },
+      resetLocalState: () =>
+        set({
+          lines: [],
+          orders: [],
+          preview: null,
+          isLoadingCart: false,
+          isLoadingOrders: false,
+          isSubmitting: false,
+          lastError: null,
+        }),
+      addDish: async (dish, quantity = 1) => {
+        if (getStoredToken()) {
+          set({ lastError: null })
+          try {
+            const cart = await apiAddToCart({ dish_id: dish.id, quantity })
+            set({ lines: mapServerCart(cart), preview: null })
+            return { ok: true }
+          } catch (error) {
+            const result = toActionError(error, 'Could not add dish to cart.')
+            set({ lastError: result.error ?? null })
+            return result
+          }
+        }
+
         set((state) => {
           const restaurant = restaurantById.get(dish.restaurant_id)
+          const restaurantName =
+            ('restaurant_name' in dish ? dish.restaurant_name : undefined) ??
+            restaurant?.name ??
+            'Twiggy kitchen'
+          const cuisine =
+            ('restaurant_cuisine' in dish ? dish.restaurant_cuisine : undefined) ??
+            restaurant?.cuisine ??
+            ''
           const existing = state.lines.find((line) => line.dishId === dish.id)
           if (existing) {
             return {
+              preview: null,
               lines: state.lines.map((line) =>
                 line.dishId === dish.id
                   ? { ...line, quantity: Math.min(50, line.quantity + quantity) }
@@ -83,8 +239,8 @@ export const useCartStore = create<CartState>()(
             dishId: dish.id,
             name: dish.name,
             restaurantId: dish.restaurant_id,
-            restaurantName: restaurant?.name ?? 'Twiggy kitchen',
-            cuisine: restaurant?.cuisine ?? '',
+            restaurantName,
+            cuisine,
             unitPrice: dish.price,
             quantity,
             vegType: dish.veg_type,
@@ -94,27 +250,141 @@ export const useCartStore = create<CartState>()(
           }
           const otherRestaurant =
             state.lines.length > 0 && state.lines[0].restaurantId !== dish.restaurant_id
-          return { lines: otherRestaurant ? [nextLine] : [...state.lines, nextLine] }
-        }),
-      increment: (dishId) =>
+          return { preview: null, lines: otherRestaurant ? [nextLine] : [...state.lines, nextLine] }
+        })
+        return { ok: true }
+      },
+      increment: async (dishId) => {
+        const line = get().lines.find((item) => item.dishId === dishId)
+        if (!line) return { ok: false, error: 'Item not found in cart.' }
+        const nextQty = Math.min(50, line.quantity + 1)
+
+        if (getStoredToken() && line.itemId) {
+          try {
+            const cart = await apiUpdateCartItem(line.itemId, { quantity: nextQty })
+            set({ lines: mapServerCart(cart), preview: null })
+            return { ok: true }
+          } catch (error) {
+            const result = toActionError(error, 'Could not update quantity.')
+            set({ lastError: result.error ?? null })
+            return result
+          }
+        }
+
         set((state) => ({
-          lines: state.lines.map((line) =>
-            line.dishId === dishId
-              ? { ...line, quantity: Math.min(50, line.quantity + 1) }
-              : line,
+          preview: null,
+          lines: state.lines.map((item) =>
+            item.dishId === dishId ? { ...item, quantity: nextQty } : item,
           ),
-        })),
-      decrement: (dishId) =>
+        }))
+        return { ok: true }
+      },
+      decrement: async (dishId) => {
+        const line = get().lines.find((item) => item.dishId === dishId)
+        if (!line) return { ok: false, error: 'Item not found in cart.' }
+        const nextQty = line.quantity - 1
+
+        if (getStoredToken() && line.itemId) {
+          try {
+            const cart =
+              nextQty <= 0
+                ? await apiRemoveCartItem(line.itemId)
+                : await apiUpdateCartItem(line.itemId, { quantity: nextQty })
+            set({ lines: mapServerCart(cart), preview: null })
+            return { ok: true }
+          } catch (error) {
+            const result = toActionError(error, 'Could not update quantity.')
+            set({ lastError: result.error ?? null })
+            return result
+          }
+        }
+
         set((state) => ({
+          preview: null,
           lines: state.lines
-            .map((line) =>
-              line.dishId === dishId ? { ...line, quantity: line.quantity - 1 } : line,
+            .map((item) =>
+              item.dishId === dishId ? { ...item, quantity: nextQty } : item,
             )
-            .filter((line) => line.quantity > 0),
-        })),
-      removeLine: (dishId) =>
-        set((state) => ({ lines: state.lines.filter((line) => line.dishId !== dishId) })),
-      clearCart: () => set({ lines: [] }),
+            .filter((item) => item.quantity > 0),
+        }))
+        return { ok: true }
+      },
+      removeLine: async (dishId) => {
+        const line = get().lines.find((item) => item.dishId === dishId)
+        if (!line) return { ok: true }
+
+        if (getStoredToken() && line.itemId) {
+          try {
+            const cart = await apiRemoveCartItem(line.itemId)
+            set({ lines: mapServerCart(cart), preview: null })
+            return { ok: true }
+          } catch (error) {
+            const result = toActionError(error, 'Could not remove item.')
+            set({ lastError: result.error ?? null })
+            return result
+          }
+        }
+
+        set((state) => ({
+          preview: null,
+          lines: state.lines.filter((item) => item.dishId !== dishId),
+        }))
+        return { ok: true }
+      },
+      clearCart: async () => {
+        if (getStoredToken()) {
+          try {
+            const cart = await apiClearCart()
+            set({ lines: mapServerCart(cart), preview: null, lastError: null })
+            return { ok: true }
+          } catch (error) {
+            return toActionError(error, 'Could not clear cart.')
+          }
+        }
+        set({ lines: [], preview: null, lastError: null })
+        return { ok: true }
+      },
+      previewCheckout: async () => {
+        if (!getStoredToken()) {
+          return { ok: false, error: 'Please log in to preview and place orders.', code: 'unauthorized' }
+        }
+        set({ isSubmitting: true, lastError: null })
+        try {
+          const preview = await apiPreviewOrder()
+          set({ preview, isSubmitting: false })
+          return { ok: true, preview }
+        } catch (error) {
+          const result = toActionError(error, 'Could not preview order.')
+          set({ isSubmitting: false, lastError: result.error ?? null })
+          return result
+        }
+      },
+      clearPreview: () => set({ preview: null }),
+      confirmCheckout: async (confirmHighValue = false) => {
+        const preview = get().preview
+        if (!preview) {
+          return { ok: false, error: 'Preview your order first.', code: 'missing_preview' }
+        }
+        set({ isSubmitting: true, lastError: null })
+        try {
+          const serverOrder = await apiPlaceOrder({
+            confirmation_id: preview.confirmation_id,
+            confirm_high_value: confirmHighValue,
+          })
+          const order = mapServerOrder(serverOrder)
+          set((state) => ({
+            orders: [order, ...state.orders.filter((item) => item.id !== order.id)],
+            lines: [],
+            preview: null,
+            isSubmitting: false,
+          }))
+          return { ok: true, order }
+        } catch (error) {
+          const result = toActionError(error, 'Could not place order.')
+          set({ isSubmitting: false, lastError: result.error ?? null })
+          return result
+        }
+      },
       placeOrder: () => {
         const { lines, orders } = get()
         if (lines.length === 0) return null
@@ -141,17 +411,30 @@ export const useCartStore = create<CartState>()(
             cuisine: line.cuisine,
           })),
         }
-        set({ orders: [order, ...orders], lines: [] })
+        set({ orders: [order, ...orders], lines: [], preview: null })
         return order
       },
-      cancelOrder: (orderId) =>
+      cancelOrder: async (orderId) => {
+        if (getStoredToken()) {
+          try {
+            const updated = mapServerOrder(await apiCancelOrder(orderId))
+            set((state) => ({
+              orders: state.orders.map((order) => (order.id === orderId ? updated : order)),
+            }))
+            return { ok: true }
+          } catch (error) {
+            return toActionError(error, 'Could not cancel order.')
+          }
+        }
         set((state) => ({
           orders: state.orders.map((order) =>
             order.id === orderId
               ? { ...order, status: 'CANCELLED', cancelledAt: new Date().toISOString() }
               : order,
           ),
-        })),
+        }))
+        return { ok: true }
+      },
     }),
     {
       name: 'twiggy-genie-cart',

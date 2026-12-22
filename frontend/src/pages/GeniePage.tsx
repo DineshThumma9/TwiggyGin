@@ -69,10 +69,10 @@ export function GeniePage() {
   return (
     <div className="h-full overflow-hidden p-3 sm:p-6 lg:p-8">
       <div className="mx-auto flex h-full max-w-[1280px] gap-5">
-        <section className="rise-in flex min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-line bg-card shadow-[0_24px_60px_-44px_rgba(22,84,63,0.5)] sm:rounded-[30px]">
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-6">
+        <section className="rise-in flex min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] bg-card shadow-card sm:rounded-[30px]">
+          <div className="flex shrink-0 items-center justify-between gap-3 bg-paper/50 px-4 py-3.5 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mist ring-1 ring-mist-deep">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mist">
                 <RobotAvatar size={31} />
               </span>
               <div className="min-w-0">
@@ -91,7 +91,7 @@ export function GeniePage() {
               type="button"
               onClick={resetChat}
               disabled={messages.length === 0}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 text-xs font-semibold text-pine transition hover:bg-mist disabled:cursor-default disabled:opacity-45"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist disabled:cursor-default disabled:opacity-45"
             >
               <RotateCcw size={13} />
               New chat
@@ -104,7 +104,7 @@ export function GeniePage() {
 
         <aside className="hidden w-[304px] shrink-0 flex-col gap-4 overflow-y-auto pb-1 app-scrollbar xl:flex">
           <div
-            className="rise-in rounded-[26px] border border-line bg-card p-5"
+            className="rise-in rounded-[26px] bg-card p-5 shadow-card"
             style={{ animationDelay: '60ms' }}
           >
             <div className="flex items-center justify-between gap-2">
@@ -152,7 +152,7 @@ export function GeniePage() {
 
           {items > 0 ? (
             <div
-              className="rise-in rounded-[26px] border border-line bg-card p-5"
+              className="rise-in rounded-[26px] bg-card p-5 shadow-card"
               style={{ animationDelay: '110ms' }}
             >
               <div className="flex items-center justify-between gap-2">
@@ -182,7 +182,7 @@ export function GeniePage() {
                   <p className="text-[11px] text-ink-soft">+ {lines.length - 3} more</p>
                 )}
               </div>
-              <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-3">
+              <div className="mt-3 flex items-center justify-between rounded-[16px] bg-paper px-3 py-2.5">
                 <span className="text-xs font-semibold text-ink">Total</span>
                 <span className="font-display text-lg font-bold tracking-[-0.02em] text-ink tabular-nums">
                   {formatRupees(total)}
@@ -201,7 +201,7 @@ export function GeniePage() {
 
           {activeOrder ? (
             <div
-              className="rise-in rounded-[26px] border border-line bg-card p-5"
+              className="rise-in rounded-[26px] bg-card p-5 shadow-card"
               style={{ animationDelay: '150ms' }}
             >
               <div className="flex items-center justify-between gap-2">
@@ -224,7 +224,7 @@ export function GeniePage() {
               <button
                 type="button"
                 onClick={() => setActivePage('orders')}
-                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-line bg-paper text-xs font-semibold text-pine transition hover:bg-mist"
+                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-paper text-xs font-semibold text-pine transition hover:bg-mist"
               >
                 Track order
                 <ArrowRight size={13} />
@@ -233,7 +233,7 @@ export function GeniePage() {
           ) : null}
 
           <div
-            className="rise-in rounded-[26px] border border-line bg-card p-5"
+            className="rise-in rounded-[26px] bg-card p-5 shadow-card"
             style={{ animationDelay: '160ms' }}
           >
             <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
@@ -258,7 +258,7 @@ export function GeniePage() {
           </div>
 
           <div
-            className="rise-in rounded-[26px] border border-line bg-card p-5"
+            className="rise-in rounded-[26px] bg-card p-5 shadow-card"
             style={{ animationDelay: '210ms' }}
           >
             <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
@@ -275,7 +275,7 @@ export function GeniePage() {
                   type="button"
                   disabled={isThinking}
                   onClick={() => sendPrompt(prompt)}
-                  className="group flex w-full items-start gap-2 rounded-2xl border border-line bg-paper px-3 py-2.5 text-left text-[11px] leading-relaxed font-medium text-ink-soft transition hover:border-pine/25 hover:bg-mist hover:text-pine disabled:opacity-60"
+                  className="group flex w-full items-start gap-2 rounded-2xl bg-paper px-3 py-2.5 text-left text-[11px] leading-relaxed font-medium text-ink-soft transition hover:bg-mist hover:text-pine disabled:opacity-60"
                 >
                   <Sparkles size={12} className="mt-0.5 shrink-0 text-amber" />
                   <span className="flex-1">{prompt}</span>

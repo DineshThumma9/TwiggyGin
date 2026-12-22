@@ -6,7 +6,7 @@ from app.services.auth import (
     update_user_profile,
 )
 from app.services.cart import add_to_cart, clear_cart, get_cart, remove_cart_item, update_cart_item
-from app.services.catalog import get_menu, get_restaurant, search_restaurants
+from app.services.catalog import get_menu, get_restaurant, search_dishes, search_restaurants
 from app.services.guardrails import (
     check_diet_allowed,
     ensure_restaurant_open,
@@ -51,6 +51,7 @@ __all__ = [
     "preview_order",
     "remove_cart_item",
     "resolve_city_coords",
+    "search_dishes",
     "search_restaurants",
     "signup_user",
     "update_cart_item",

@@ -15,7 +15,7 @@ export function VegMark({
     <span
       className={cn(
         'inline-flex size-3.5 shrink-0 items-center justify-center rounded-[4px]',
-        tone === 'green' ? 'bg-online/18' : 'bg-paper/20',
+        tone === 'green' ? 'bg-online/20' : 'bg-paper/20',
         className,
       )}
       aria-hidden="true"

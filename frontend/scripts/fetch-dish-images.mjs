@@ -201,7 +201,7 @@ export function buildFamilyPlan(dishes, restaurantById) {
 
   return [...families.values()]
     .map((family) => {
-      const [cuisine, count] = [...family.cuisineCounts.entries()].sort(
+      const [cuisine] = [...family.cuisineCounts.entries()].sort(
         (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
       )[0]
       return {
@@ -350,7 +350,7 @@ function scoreCandidate(candidate, family, usedUrls) {
   return score
 }
 
-async function searchOpenverse(query, family, usedUrls) {
+async function searchOpenverse(query, family) {
   const params = new URLSearchParams({
     q: query,
     page_size: '15',
@@ -366,9 +366,16 @@ async function searchOpenverse(query, family, usedUrls) {
     if (result.filetype && !['jpg', 'jpeg', 'png', 'webp'].includes(String(result.filetype).toLowerCase())) {
       continue
     }
-    const license = [result.license, result.license_version ? ` ${result.license_version}` : '']
-      .join('')
-      .toUpperCase()
+    const rawLicense = String(result.license ?? '').toLowerCase()
+    const version = result.license_version ? ` ${result.license_version}` : ''
+    const license =
+      rawLicense === 'cc0'
+        ? `CC0${version}`
+        : rawLicense === 'pdm'
+          ? 'Public domain'
+          : rawLicense
+            ? `CC ${rawLicense.toUpperCase()}${version}`
+            : 'See source'
     candidates.push({
       provider: 'openverse',
       providerLabel: result.provider || 'openverse',
@@ -386,7 +393,7 @@ async function searchOpenverse(query, family, usedUrls) {
   return candidates
 }
 
-async function searchWikimedia(query, family, usedUrls) {
+async function searchWikimedia(query) {
   const params = new URLSearchParams({
     action: 'query',
     format: 'json',
@@ -436,7 +443,7 @@ async function findBestCandidate(family, usedUrls) {
       { name: 'wikimedia', fn: searchWikimedia },
     ]) {
       try {
-        const candidates = await provider.fn(query, family, usedUrls)
+        const candidates = await provider.fn(query, family)
         if (candidates.length === 0) continue
         const ranked = candidates
           .map((candidate) => ({
@@ -537,8 +544,6 @@ async function processFamily(family, context) {
   const slug = family.slug
   const outputFile = path.join(PUBLIC_DISHES_DIR, `${slug}.webp`)
   const outputUrl = `${PUBLIC_DISHES_URL}/${slug}.webp`
-  const existingEntry = manifest.families[slug]
-
   if (!opts.force && existsSync(outputFile) && manifestEntry(manifest, slug)?.file === outputUrl) {
     return { status: 'skipped', slug, entry: manifestEntry(manifest, slug) }
   }

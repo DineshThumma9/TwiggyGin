@@ -44,11 +44,11 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
   const totalMs = calls.reduce((sum, call) => sum + parseDuration(call.duration), 0)
 
   return (
-    <div className="mt-3 overflow-hidden rounded-[20px] border border-line bg-card">
+    <div className="mt-3 overflow-hidden rounded-[20px] bg-paper/75 p-1.5">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center justify-between gap-3 border-b border-line-soft bg-paper/60 px-3.5 py-2.5 text-left transition hover:bg-paper"
+        className="flex w-full items-center justify-between gap-3 rounded-[15px] px-2.5 py-2 text-left transition hover:bg-card/70"
         aria-expanded={open}
       >
         <span className="flex items-center gap-2 text-xs font-semibold text-ink-soft">
@@ -66,11 +66,11 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
         </span>
       </button>
       {open && (
-        <div className="divide-y divide-line-soft">
+        <div className="mt-1 space-y-0.5">
           {calls.map((call, index) => (
             <div
               key={`${call.name}-${index}`}
-              className="flex items-center gap-2.5 px-3.5 py-2 text-[11px]"
+              className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[11px] transition hover:bg-card/60"
             >
               <CheckCircle2 size={13} className="shrink-0 text-pine" />
               <span className="w-[112px] shrink-0 truncate font-mono font-medium text-ink sm:w-[132px]">
@@ -105,8 +105,8 @@ function RecommendationCard({
   const placed = Boolean(recommendation.placedOrderId)
 
   return (
-    <div className="mt-3 rounded-[22px] border border-line bg-paper/65 p-2.5">
-      <div className="flex items-center gap-3 rounded-[17px] border border-line-soft bg-card p-2.5">
+    <div className="mt-3 rounded-[22px] bg-paper p-2.5">
+      <div className="flex items-center gap-3 rounded-[17px] bg-card p-2.5 shadow-soft">
         <FoodImage
           dish={{ id: recommendation.dishId, name: recommendation.dishName }}
           cuisine={recommendation.cuisine}
@@ -149,7 +149,7 @@ function RecommendationCard({
       </div>
 
       {placed && recommendation.placedOrderId ? (
-        <div className="mt-2.5 flex items-center justify-between gap-3 rounded-[17px] border border-mist-deep bg-mist px-3.5 py-3">
+        <div className="mt-2.5 flex items-center justify-between gap-3 rounded-[17px] bg-mist px-3.5 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pine text-paper">
               <CheckCircle2 size={16} />
@@ -187,7 +187,7 @@ function RecommendationCard({
               type="button"
               onClick={() => addRecommendationToCart(message.id)}
               disabled={recommendation.addedToCart}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-card px-4 text-xs font-semibold text-pine transition hover:bg-mist disabled:cursor-default disabled:border-mist-deep disabled:bg-mist"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist disabled:cursor-default disabled:bg-mist"
             >
               {recommendation.addedToCart ? <Check size={14} /> : <Plus size={14} />}
               {recommendation.addedToCart ? 'In cart' : 'Add to cart'}
@@ -221,7 +221,7 @@ function EmptyState({ floating }: { floating: boolean }) {
 
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-2 py-6 text-center">
-      <span className="relative flex size-14 items-center justify-center rounded-[22px] bg-mist ring-1 ring-mist-deep">
+      <span className="relative flex size-14 items-center justify-center rounded-[22px] bg-mist">
         {!floating && (
           <span
             className="genie-pulse absolute inset-0 rounded-[22px] bg-mist-deep blur-[2px]"
@@ -254,7 +254,7 @@ function EmptyState({ floating }: { floating: boolean }) {
           {capabilities.map((item) => (
             <span
               key={item}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11px] font-medium text-ink-soft"
+              className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-[11px] font-medium text-ink-soft"
             >
               <Check size={10} strokeWidth={2.8} className="text-pine" />
               {item}
@@ -274,7 +274,7 @@ function EmptyState({ floating }: { floating: boolean }) {
             type="button"
             disabled={isThinking}
             onClick={() => sendPrompt(prompt)}
-            className="group flex items-start gap-2.5 rounded-2xl border border-line bg-card px-3.5 py-3 text-left text-xs leading-relaxed font-medium text-ink-soft transition duration-200 hover:-translate-y-0.5 hover:border-pine/30 hover:bg-mist hover:text-pine hover:shadow-[0_14px_28px_-24px_rgba(22,84,63,0.6)] disabled:opacity-60"
+            className="group flex items-start gap-2.5 rounded-2xl bg-paper px-3.5 py-3 text-left text-xs leading-relaxed font-medium text-ink-soft shadow-soft transition duration-200 hover:-translate-y-0.5 hover:bg-mist hover:text-pine hover:shadow-card disabled:opacity-60"
           >
             <Sparkles size={14} className="mt-0.5 shrink-0 text-amber" />
             <span className="flex-1">{prompt}</span>
@@ -339,7 +339,7 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
                 </div>
               ) : (
                 <div key={message.id} className="msg-in flex gap-3">
-                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-mist ring-1 ring-mist-deep">
+                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-mist">
                     <RobotAvatar size={22} />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -360,10 +360,10 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
                             key={check.label}
                             title={check.detail}
                             className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
+                              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold',
                               check.ok
-                                ? 'border-mist-deep bg-mist text-pine'
-                                : 'border-warn-border bg-warn-soft text-warn',
+                                ? 'bg-mist text-pine'
+                                : 'bg-warn-soft text-warn',
                             )}
                           >
                             {check.ok ? (
@@ -390,7 +390,7 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
 
             {isThinking && (
               <div className="msg-in flex gap-3">
-                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-mist ring-1 ring-mist-deep">
+                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-mist">
                   <RobotAvatar size={22} />
                 </span>
                 <div>
@@ -400,7 +400,7 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
                     </span>
                     <span className="text-[11px] text-ink-soft/70">thinking</span>
                   </div>
-                  <div className="mt-1.5 inline-flex items-center gap-2 rounded-2xl rounded-tl-md border border-line bg-paper px-3.5 py-2.5 text-xs text-ink-soft">
+                  <div className="mt-1.5 inline-flex items-center gap-2 rounded-2xl rounded-tl-md bg-paper px-3.5 py-2.5 text-xs text-ink-soft">
                     <span className="flex items-center gap-1">
                       <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:0ms]" />
                       <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:120ms]" />
@@ -417,14 +417,14 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
 
       <div
         className={cn(
-          'shrink-0 border-t border-line bg-card',
+          'shrink-0 bg-card',
           floating ? 'px-3.5 py-3' : 'px-5 py-3.5 sm:px-7 sm:py-4',
         )}
       >
         <form
           onSubmit={handleSubmit}
           className={cn(
-            'flex items-center gap-2 rounded-full border border-line bg-paper p-1.5 pl-4 transition focus-within:border-pine/35 focus-within:ring-2 focus-within:ring-mist',
+            'flex items-center gap-2 rounded-full bg-paper p-1.5 pl-4 transition focus-within:ring-2 focus-within:ring-pine/20',
             !floating && 'mx-auto max-w-[820px]',
           )}
         >

@@ -33,6 +33,13 @@ class DishRead(SQLModel):
     eta_mins: int | None = None
 
 
+class CatalogDishRead(DishRead):
+    restaurant_name: str
+    restaurant_cuisine: str
+    restaurant_city: str
+    restaurant_is_open: bool
+
+
 class MenuResponse(SQLModel):
     restaurant: RestaurantRead
     dishes: list[DishRead]
