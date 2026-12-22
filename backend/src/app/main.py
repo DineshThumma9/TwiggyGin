@@ -17,7 +17,9 @@ from app.exceptions import (
     UnauthorizedError,
 )
 from app.logging_config import configure_logging
+from app.mcp import mcp_app
 from app.routers import auth_router, cart_router, catalog_router, orders_router
+from app.security import decode_access_token
 
 configure_logging()
 logger = logging.getLogger("app.http")
@@ -25,13 +27,14 @@ logger = logging.getLogger("app.http")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    logger.info("Starting Twiggy Commerce API")
+    logger.info("Starting Twiggy Commerce API + MCP server")
     await init_db()
-    try:
-        yield
-    finally:
-        logger.info("Shutting down Twiggy Commerce API")
-        await engine.dispose()
+    async with mcp_app.lifespan(app):
+        try:
+            yield
+        finally:
+            logger.info("Shutting down Twiggy Commerce API + MCP server")
+            await engine.dispose()
 
 
 app = FastAPI(title="Twiggy Commerce API", version="0.1.0", lifespan=lifespan)
@@ -43,6 +46,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def protect_mcp_endpoint(request: Request, call_next):
+    if request.url.path == "/mcp" or request.url.path.startswith("/mcp/"):
+        auth_header = request.headers.get("authorization", "").strip()
+        scheme, _, token = auth_header.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            logger.warning("%s %s unauthorized [missing_mcp_token]", request.method, request.url.path)
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": "Missing bearer token.", "code": "unauthorized"},
+            )
+        try:
+            decode_access_token(token.strip())
+        except UnauthorizedError as exc:
+            logger.warning("%s %s unauthorized [%s]", request.method, request.url.path, exc.code)
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"detail": exc.message, "code": exc.code},
+            )
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -119,3 +144,4 @@ app.include_router(auth_router)
 app.include_router(catalog_router)
 app.include_router(cart_router)
 app.include_router(orders_router)
+app.mount("/mcp", mcp_app)

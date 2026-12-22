@@ -19,7 +19,12 @@ import { VegMark } from '@/components/food/VegMark'
 import { VegTypeMark } from '@/components/food/VegTypeMark'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import type { CatalogDish } from '@/api/schemas/catalog'
-import { catalogFilters, useCatalogStore } from '@/stores/catalog-store'
+import {
+  catalogFilters,
+  cityOptions,
+  foodPreferenceOptions,
+  useCatalogStore,
+} from '@/stores/catalog-store'
 import { cartCount, useCartStore } from '@/stores/cart-store'
 import { useProfileStore } from '@/stores/profile-store'
 import { useUiStore } from '@/stores/ui-store'
@@ -35,6 +40,8 @@ function dishTag(dish: CatalogDish) {
 
 export function HomePage() {
   const query = useCatalogStore((state) => state.query)
+  const selectedCity = useCatalogStore((state) => state.selectedCity)
+  const foodPreference = useCatalogStore((state) => state.foodPreference)
   const activeFilters = useCatalogStore((state) => state.activeFilters)
   const dishes = useCatalogStore((state) => state.dishes)
   const restaurants = useCatalogStore((state) => state.restaurants)
@@ -43,6 +50,8 @@ export function HomePage() {
   const isLoadingRestaurants = useCatalogStore((state) => state.isLoadingRestaurants)
   const catalogError = useCatalogStore((state) => state.error)
   const setQuery = useCatalogStore((state) => state.setQuery)
+  const setSelectedCity = useCatalogStore((state) => state.setSelectedCity)
+  const setFoodPreference = useCatalogStore((state) => state.setFoodPreference)
   const toggleFilter = useCatalogStore((state) => state.toggleFilter)
   const clearFilters = useCatalogStore((state) => state.clearFilters)
   const fetchDishes = useCatalogStore((state) => state.fetchDishes)
@@ -55,7 +64,12 @@ export function HomePage() {
   const totalItems = cartCount(lines)
 
   const locality = useProfileStore((state) => state.locality)
-  const city = useProfileStore((state) => state.city)
+  const profileCity = useProfileStore((state) => state.city)
+  const city = selectedCity ?? profileCity
+  const cityChoices = useMemo(() => {
+    const choices = new Set<string>([profileCity, ...cityOptions])
+    return [...choices]
+  }, [profileCity])
 
   const setActivePage = useUiStore((state) => state.setActivePage)
   const setGenieWindowOpen = useUiStore((state) => state.setGenieWindowOpen)
@@ -70,7 +84,7 @@ export function HomePage() {
       void fetchDishes(city)
     }, query.trim() ? 220 : 0)
     return () => window.clearTimeout(timer)
-  }, [city, query, activeFilters, fetchDishes])
+  }, [city, query, foodPreference, activeFilters, fetchDishes])
 
   const sampleDishByRestaurant = useMemo(() => {
     const map = new Map<string, CatalogDish>()
@@ -108,7 +122,8 @@ export function HomePage() {
     scrollToMenu()
   }
 
-  const hasActiveFilter = query.trim().length > 0 || activeFilters.length > 0
+  const hasActiveFilter =
+    query.trim().length > 0 || activeFilters.length > 0 || foodPreference !== 'all'
 
   return (
     <div className="h-full overflow-y-auto app-scrollbar">
@@ -119,7 +134,7 @@ export function HomePage() {
               <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-soft">
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin size={14} className="text-pine" />
-                  Delivering to {locality}, {city}
+                  Delivering to {city === profileCity ? `${locality}, ${city}` : city}
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-2.5 py-1 text-[11px] text-pine">
                   <Clock size={11} />
@@ -160,6 +175,54 @@ export function HomePage() {
               </form>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3.5 py-1.5 text-xs font-semibold text-ink shadow-soft transition focus-within:ring-2 focus-within:ring-pine/15">
+                  <MapPin size={13} className="text-pine" />
+                  <span className="sr-only">Location</span>
+                  <select
+                    value={city}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      setSelectedCity(next === profileCity ? null : next)
+                    }}
+                    aria-label="Filter by location"
+                    className="cursor-pointer appearance-none bg-transparent pr-1 text-xs font-semibold text-ink outline-none"
+                  >
+                    {cityChoices.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div
+                  className="inline-flex items-center rounded-full bg-paper p-1 shadow-soft"
+                  role="group"
+                  aria-label="Food type"
+                >
+                  {foodPreferenceOptions.map((option) => {
+                    const active = foodPreference === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setFoodPreference(option.id)}
+                        aria-pressed={active}
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          active
+                            ? 'bg-pine text-paper shadow-soft'
+                            : 'text-ink-soft hover:bg-mist hover:text-pine'
+                        }`}
+                      >
+                        {active && <Check size={11} strokeWidth={2.8} />}
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 {catalogFilters.map((filter) => {
                   const active = activeFilters.includes(filter.id)
                   return (

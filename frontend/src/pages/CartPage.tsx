@@ -73,9 +73,12 @@ export function CartPage() {
     restaurantId: string
     dishes: CatalogDish[]
   } | null>(null)
-  const activeRestaurant = restaurant?.id === firstRestaurantId ? restaurant : null
+  const activeRestaurant =
+    firstRestaurantId && restaurant?.id === firstRestaurantId ? restaurant : null
   const pairings =
-    pairingsState?.restaurantId === firstRestaurantId ? pairingsState.dishes : []
+    pairingsState && pairingsState.restaurantId === firstRestaurantId
+      ? pairingsState.dishes
+      : []
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
   const allergenLabels = allergens.map((item) => item.replace('_', ' '))
 

@@ -3,17 +3,36 @@ import { create } from 'zustand'
 import { searchDishes, searchRestaurants } from '@/api/endpoints/catalog'
 import { isApiError } from '@/api/errors'
 import type { CatalogDish, DishSearchParams, Restaurant } from '@/api/schemas/catalog'
+import type { Allergen } from '@/api/schemas/common'
 
-export type FilterId = 'veg-only' | 'no-peanuts' | 'under-30' | 'under-300' | 'top-rated'
+export type FoodPreference = 'all' | 'veg' | 'egg' | 'nonveg'
+export type FilterId = 'jain' | 'no-peanuts' | 'no-dairy' | 'under-30' | 'under-300' | 'top-rated'
 
 export interface FilterDefinition {
   id: FilterId
   label: string
 }
 
+export const cityOptions = [
+  'Bengaluru',
+  'Mumbai',
+  'Delhi',
+  'Hyderabad',
+  'Chennai',
+  'Pune',
+] as const
+
+export const foodPreferenceOptions: { id: FoodPreference; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'veg', label: 'Veg' },
+  { id: 'egg', label: 'Egg' },
+  { id: 'nonveg', label: 'Non-veg' },
+]
+
 export const catalogFilters: FilterDefinition[] = [
-  { id: 'veg-only', label: 'Veg only' },
+  { id: 'jain', label: 'Jain' },
   { id: 'no-peanuts', label: 'No peanuts' },
+  { id: 'no-dairy', label: 'No dairy' },
   { id: 'under-30', label: 'Under 30 min' },
   { id: 'under-300', label: 'Under ₹300' },
   { id: 'top-rated', label: 'Top rated' },
@@ -21,6 +40,8 @@ export const catalogFilters: FilterDefinition[] = [
 
 interface CatalogState {
   query: string
+  selectedCity: string | null
+  foodPreference: FoodPreference
   activeFilters: FilterId[]
   dishes: CatalogDish[]
   restaurants: Restaurant[]
@@ -30,6 +51,8 @@ interface CatalogState {
   isLoadingRestaurants: boolean
   error: string | null
   setQuery: (query: string) => void
+  setSelectedCity: (city: string | null) => void
+  setFoodPreference: (preference: FoodPreference) => void
   toggleFilter: (filter: FilterId) => void
   clearFilters: () => void
   fetchDishes: (city: string) => Promise<void>
@@ -43,6 +66,7 @@ function buildDishParams(
   city: string,
   query: string,
   activeFilters: FilterId[],
+  foodPreference: FoodPreference,
 ): DishSearchParams {
   const active = new Set(activeFilters)
   const params: DishSearchParams = {
@@ -53,8 +77,14 @@ function buildDishParams(
   }
   const trimmed = query.trim()
   if (trimmed) params.q = trimmed
-  if (active.has('veg-only')) params.veg_type = 'veg'
-  if (active.has('no-peanuts')) params.exclude_allergen = ['peanut']
+  if (foodPreference !== 'all') params.veg_type = foodPreference
+  if (active.has('jain')) params.jain_only = true
+
+  const excludedAllergens: Allergen[] = []
+  if (active.has('no-peanuts')) excludedAllergens.push('peanut')
+  if (active.has('no-dairy')) excludedAllergens.push('dairy')
+  if (excludedAllergens.length > 0) params.exclude_allergen = excludedAllergens
+
   if (active.has('under-30')) params.max_eta_mins = 30
   if (active.has('under-300')) params.max_price = 300
   if (active.has('top-rated')) params.min_rating = 4.4
@@ -63,6 +93,8 @@ function buildDishParams(
 
 export const useCatalogStore = create<CatalogState>()((set, get) => ({
   query: '',
+  selectedCity: null,
+  foodPreference: 'all',
   activeFilters: [],
   dishes: [],
   restaurants: [],
@@ -72,21 +104,26 @@ export const useCatalogStore = create<CatalogState>()((set, get) => ({
   isLoadingRestaurants: false,
   error: null,
   setQuery: (query) => set({ query }),
+  setSelectedCity: (selectedCity) => set({ selectedCity }),
+  setFoodPreference: (foodPreference) => set({ foodPreference }),
   toggleFilter: (filter) =>
     set((state) => ({
       activeFilters: state.activeFilters.includes(filter)
         ? state.activeFilters.filter((item) => item !== filter)
         : [...state.activeFilters, filter],
     })),
-  clearFilters: () => set({ query: '', activeFilters: [] }),
+  clearFilters: () => set({ query: '', foodPreference: 'all', activeFilters: [] }),
   fetchDishes: async (city) => {
     const requestId = ++dishRequestCounter
-    const { query, activeFilters, featuredDish, featuredCity } = get()
-    const hasFilter = query.trim().length > 0 || activeFilters.length > 0
+    const { query, activeFilters, foodPreference, featuredDish, featuredCity } = get()
+    const hasFilter =
+      query.trim().length > 0 || activeFilters.length > 0 || foodPreference !== 'all'
     const cityChanged = featuredCity !== city
     set({ isLoadingDishes: true, error: null })
     try {
-      const dishes = await searchDishes(buildDishParams(city, query, activeFilters))
+      const dishes = await searchDishes(
+        buildDishParams(city, query, activeFilters, foodPreference),
+      )
       if (requestId !== dishRequestCounter) return
       const shouldRefreshFeatured = !hasFilter || cityChanged || !featuredDish
       set({
