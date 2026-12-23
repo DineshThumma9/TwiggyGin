@@ -7,6 +7,7 @@ import {
   type ChatStreamEvent,
 } from '@/api/endpoints/chat'
 import { ApiError } from '@/api/errors'
+import { handleUnauthorized } from '@/lib/handle-unauthorized'
 import { getStoredToken } from '@/lib/token-storage'
 import { useCartStore } from './cart-store'
 import { useUiStore } from './ui-store'
@@ -118,7 +119,7 @@ async function runStreamTurn(
         updateAssistant((msg) => {
           const calls = msg.toolCalls ?? []
           const duration =
-            event.data.duration_ms !== null ? `${event.data.duration_ms}ms` : 'done'
+            typeof event.data.duration_ms === 'number' ? `${event.data.duration_ms}ms` : 'done'
           const index = calls.findIndex((call) => call.id === event.data.id)
           if (index >= 0) {
             const copy = [...calls]
@@ -174,6 +175,7 @@ async function runStreamTurn(
           error: event.data.message,
           text: msg.text || event.data.message,
         }))
+        useUiStore.getState().showToast(event.data.message)
         break
     }
   }
@@ -182,6 +184,10 @@ async function runStreamTurn(
     await streamChat(payload, handleEvent, { signal: controller.signal })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
+    if (error instanceof ApiError && error.status === 401) {
+      handleUnauthorized()
+      return
+    }
     const message =
       error instanceof ApiError
         ? error.message
@@ -211,6 +217,9 @@ export const useGenieStore = create<GenieState>()((set, get) => ({
   sendPrompt: async (rawPrompt) => {
     const prompt = rawPrompt.trim()
     if (!prompt || get().isThinking) return
+    if (get().messages.some((msg) => Boolean(msg.interrupts?.length) && !msg.interruptResolved)) {
+      return
+    }
 
     if (!getStoredToken()) {
       const assistantId = nextMessageId('a')

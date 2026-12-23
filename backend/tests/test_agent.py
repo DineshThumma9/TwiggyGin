@@ -6,7 +6,10 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langgraph.types import Command
 
 from app.agent import agent as agent_module
+from app.agent import events as events_module
+from app.agent import middleware as middleware_module
 from app.agent import models as models_module
+from app.agent import prompts as prompts_module
 from app.config import settings
 from app.models import DietType, User
 
@@ -23,7 +26,7 @@ def test_get_prompt_injects_user_context():
         allergens=["peanut", "dairy"],
         default_budget=400,
     )
-    prompt = agent_module._get_prompt(user)
+    prompt = prompts_module._get_prompt(user)
     assert "Hyderabad" in prompt
     assert "Banjara Hills" in prompt
     assert "jain" in prompt
@@ -31,13 +34,13 @@ def test_get_prompt_injects_user_context():
     assert "₹400" in prompt
     assert "do NOT ask" in prompt
 
-    assert "Current user profile" not in agent_module._get_prompt(None)
+    assert "Current user profile" not in prompts_module._get_prompt(None)
 
 
 def test_extract_text_handles_strings_and_content_blocks():
-    assert agent_module._extract_text("hello") == "hello"
+    assert events_module._extract_text("hello") == "hello"
     assert (
-        agent_module._extract_text(
+        events_module._extract_text(
             [
                 {"type": "text", "text": "Hello "},
                 {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}},
@@ -46,7 +49,7 @@ def test_extract_text_handles_strings_and_content_blocks():
         )
         == "Hello world"
     )
-    assert agent_module._extract_text(123) == ""
+    assert events_module._extract_text(123) == ""
 
 
 def test_serialize_interrupts_handles_dict_and_scalar_values():
@@ -55,7 +58,7 @@ def test_serialize_interrupts_handles_dict_and_scalar_values():
         SimpleNamespace(value="confirm"),
         {"action_requests": []},
     )
-    serialized = agent_module._serialize_interrupts(raw)
+    serialized = events_module._serialize_interrupts(raw)
     assert serialized == [
         {"action_requests": [{"name": "place_order", "args": {}}]},
         {"value": "confirm"},
@@ -64,9 +67,9 @@ def test_serialize_interrupts_handles_dict_and_scalar_values():
 
 
 def test_summarize_tool_detail_normalizes_and_truncates():
-    assert agent_module._summarize_tool_detail("  a \n b\tc  ") == "a b c"
+    assert events_module._summarize_tool_detail("  a \n b\tc  ") == "a b c"
     long_text = "x" * 50
-    summarized = agent_module._summarize_tool_detail(long_text, max_len=10)
+    summarized = events_module._summarize_tool_detail(long_text, max_len=10)
     assert len(summarized) == 10
     assert summarized.endswith("…")
 
@@ -88,7 +91,7 @@ def test_normalize_tool_messages_fixes_empty_mcp_tool_content():
             tool_call_id="c4",
         ),
     ]
-    result = agent_module._normalize_tool_messages(msgs)
+    result = middleware_module._normalize_tool_messages(msgs)
 
     assert result[0] is msgs[0]
     assert result[1] is msgs[1]
@@ -240,3 +243,40 @@ async def test_stream_agent_events_resumes_with_command_for_decisions(monkeypatc
     assert isinstance(captured["input"], Command)
     assert captured["input"].resume == {"decisions": [{"type": "approve"}]}
     assert [name for name, _ in events] == ["meta", "token", "done"]
+
+
+def test_hitl_middleware_allows_reject_for_place_and_cancel_order(monkeypatch):
+    fake_model = SimpleNamespace(_llm_type="fake-chat", with_retry=lambda **_kwargs: object())
+    monkeypatch.setattr(middleware_module, "_get_model", lambda *args, **kwargs: fake_model)
+
+    middlewares = middleware_module._get_middleware()
+    hitl = next(
+        mw for mw in middlewares if isinstance(mw, middleware_module.HumanInTheLoopMiddleware)
+    )
+    assert "reject" in hitl.interrupt_on["place_order"]["allowed_decisions"]
+    assert "reject" in hitl.interrupt_on["cancel_order"]["allowed_decisions"]
+    assert hitl.interrupt_on["place_order"]["allowed_decisions"] == ["approve", "edit", "reject"]
+    assert hitl.interrupt_on["cancel_order"]["allowed_decisions"] == ["approve", "reject"]
+    assert isinstance(middlewares[-1], middleware_module.NormalizeToolMessagesMiddleware)
+
+
+def test_get_model_caches_client_instances(monkeypatch):
+    calls: list[str] = []
+
+    def fake_factory(model_name: str):
+        calls.append(model_name)
+        return SimpleNamespace(model_name=model_name)
+
+    models_module._build_model.cache_clear()
+    monkeypatch.setitem(models_module.models, "fake_cache_provider", fake_factory)
+    monkeypatch.setattr(settings, "llm_provider", "fake_cache_provider")
+    monkeypatch.setattr(settings, "llm_model", "test-model")
+
+    first = models_module._get_model()
+    second = models_module._get_model()
+    other = models_module._get_model(override_model="other-model")
+
+    assert first is second
+    assert other is not first
+    assert calls == ["test-model", "other-model"]
+    models_module._build_model.cache_clear()

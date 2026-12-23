@@ -492,6 +492,9 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const floating = variant === 'floating'
+  const hasPendingInterrupt = messages.some(
+    (msg) => Boolean(msg.interrupts?.length) && !msg.interruptResolved,
+  )
 
   useEffect(() => {
     const node = scrollRef.current
@@ -502,7 +505,7 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const text = input.trim()
-    if (!text || isThinking) return
+    if (!text || isThinking || hasPendingInterrupt) return
     void sendPrompt(text)
     setInput('')
   }
@@ -562,6 +565,16 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
                       </div>
                     ) : null}
 
+                    {message.error && (
+                      <div
+                        role="alert"
+                        className="mt-2 flex items-start gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+                      >
+                        <XCircle size={14} className="mt-0.5 shrink-0" />
+                        <span className="min-w-0 break-words">{message.error}</span>
+                      </div>
+                    )}
+
                     <ToolCallsCard calls={message.toolCalls} />
 
                     {message.interrupts && message.interrupts.length > 0 && (
@@ -595,13 +608,18 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
           <input
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="Tell Genie what you're craving…"
+            disabled={hasPendingInterrupt}
+            placeholder={
+              hasPendingInterrupt
+                ? 'Respond to the confirmation above first…'
+                : "Tell Genie what you're craving…"
+            }
             aria-label="Message Genie"
-            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft/55"
+            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft/55 disabled:cursor-not-allowed disabled:opacity-60"
           />
           <button
             type="submit"
-            disabled={!input.trim() || isThinking}
+            disabled={!input.trim() || isThinking || hasPendingInterrupt}
             className="flex size-9 shrink-0 items-center justify-center rounded-full bg-pine text-paper transition hover:bg-pine-soft disabled:bg-mist-deep disabled:text-pine/40"
             aria-label="Send message"
           >

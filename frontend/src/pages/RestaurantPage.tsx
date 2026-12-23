@@ -335,7 +335,12 @@ export function RestaurantPage() {
                           <div className="inline-flex items-center rounded-lg border border-line bg-paper">
                             <button
                               type="button"
-                              onClick={() => decrement(dish.id)}
+                              onClick={async () => {
+                                const result = await decrement(dish.id)
+                                if (!result.ok) {
+                                  showToast(result.error ?? 'Could not update quantity')
+                                }
+                              }}
                               className="flex size-8 items-center justify-center rounded-l-lg text-pine transition-colors hover:bg-mist"
                               aria-label={`Decrease ${dish.name} quantity`}
                             >
@@ -347,7 +352,12 @@ export function RestaurantPage() {
                             <button
                               type="button"
                               disabled={isClosed}
-                              onClick={() => increment(dish.id)}
+                              onClick={async () => {
+                                const result = await increment(dish.id)
+                                if (!result.ok) {
+                                  showToast(result.error ?? 'Could not update quantity')
+                                }
+                              }}
                               className="flex size-8 items-center justify-center rounded-r-lg text-pine transition-colors hover:bg-mist disabled:opacity-40"
                               aria-label={`Increase ${dish.name} quantity`}
                             >

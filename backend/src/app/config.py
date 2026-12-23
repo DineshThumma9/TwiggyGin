@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     # LLM / Genie agent settings
+    # Override MCP_URL when deploying the API on a host or port other than localhost:8000.
     mcp_url: str = "http://localhost:8000/mcp/"
     llm_provider: str = "groq"
     llm_model: str = ""

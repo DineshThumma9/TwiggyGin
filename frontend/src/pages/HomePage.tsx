@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 
 import { FoodImage } from '@/components/food/FoodImage'
-import { VegMark } from '@/components/food/VegMark'
 import { VegTypeMark } from '@/components/food/VegTypeMark'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import type { CatalogDish } from '@/api/schemas/catalog'
@@ -41,6 +40,7 @@ export function HomePage() {
   const isLoadingDishes = useCatalogStore((state) => state.isLoadingDishes)
   const isLoadingRestaurants = useCatalogStore((state) => state.isLoadingRestaurants)
   const catalogError = useCatalogStore((state) => state.error)
+  const restaurantError = useCatalogStore((state) => state.restaurantError)
   const setQuery = useCatalogStore((state) => state.setQuery)
   const setSelectedCity = useCatalogStore((state) => state.setSelectedCity)
   const setFoodPreference = useCatalogStore((state) => state.setFoodPreference)
@@ -87,6 +87,13 @@ export function HomePage() {
   const featuredQty = featuredDish
     ? (lines.find((line) => line.dishId === featuredDish.id)?.quantity ?? 0)
     : 0
+
+  const handleQuantityChange = async (action: () => Promise<{ ok: boolean; error?: string }>) => {
+    const result = await action()
+    if (!result.ok) {
+      showToast(result.error ?? 'Could not update quantity')
+    }
+  }
 
   const handleAdd = async (dish: CatalogDish) => {
     const otherRestaurant =
@@ -272,7 +279,7 @@ export function HomePage() {
                       onClick={() => openRestaurant(featuredDish.restaurant_id)}
                       className="mt-1 inline-flex items-center gap-1.5 text-xs text-pine hover:underline"
                     >
-                      <VegMark />
+                      <VegTypeMark vegType={featuredDish.veg_type} />
                       <span className="truncate">{featuredDish.restaurant_name}</span>
                     </button>
                     <div className="mt-2 flex items-center gap-3 text-xs text-ink-soft tabular-nums">
@@ -294,7 +301,7 @@ export function HomePage() {
                       <div className="inline-flex items-center rounded-lg border border-line bg-card">
                         <button
                           type="button"
-                          onClick={() => decrement(featuredDish.id)}
+                          onClick={() => void handleQuantityChange(() => decrement(featuredDish.id))}
                           className="flex size-8 items-center justify-center rounded-l-lg text-pine hover:bg-mist"
                           aria-label={`Remove one ${featuredDish.name}`}
                         >
@@ -305,7 +312,7 @@ export function HomePage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => increment(featuredDish.id)}
+                          onClick={() => void handleQuantityChange(() => increment(featuredDish.id))}
                           className="flex size-8 items-center justify-center rounded-r-lg text-pine hover:bg-mist"
                           aria-label={`Add one more ${featuredDish.name}`}
                         >
@@ -346,7 +353,20 @@ export function HomePage() {
             </div>
           </div>
 
-          {restaurants.length === 0 && !isLoadingRestaurants ? (
+          {restaurantError ? (
+            <div className="mt-3 flex flex-col items-center justify-center rounded-xl border border-line bg-card px-6 py-8 text-center">
+              <AlertCircle size={18} className="text-warn" />
+              <h3 className="mt-2 text-base font-medium text-ink">Could not load kitchens</h3>
+              <p className="mt-1 max-w-[38ch] text-xs text-ink-soft">{restaurantError}</p>
+              <button
+                type="button"
+                onClick={() => void fetchRestaurants(city)}
+                className="mt-4 inline-flex h-9 items-center rounded-lg bg-pine px-4 text-xs font-medium text-paper hover:bg-pine-soft"
+              >
+                Retry
+              </button>
+            </div>
+          ) : restaurants.length === 0 && !isLoadingRestaurants ? (
             <div className="mt-3 rounded-xl border border-line bg-card px-4 py-6 text-center text-xs text-ink-soft">
               No kitchens match “{query.trim() || 'your filters'}” in {city}.
             </div>
@@ -541,7 +561,7 @@ export function HomePage() {
                           <div className="inline-flex items-center rounded-lg border border-line bg-paper">
                             <button
                               type="button"
-                              onClick={() => decrement(dish.id)}
+                              onClick={() => void handleQuantityChange(() => decrement(dish.id))}
                               className="flex size-8 items-center justify-center rounded-l-lg text-pine transition-colors hover:bg-mist"
                               aria-label={`Decrease ${dish.name} quantity`}
                             >
@@ -552,7 +572,7 @@ export function HomePage() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => increment(dish.id)}
+                              onClick={() => void handleQuantityChange(() => increment(dish.id))}
                               className="flex size-8 items-center justify-center rounded-r-lg text-pine transition-colors hover:bg-mist"
                               aria-label={`Increase ${dish.name} quantity`}
                             >

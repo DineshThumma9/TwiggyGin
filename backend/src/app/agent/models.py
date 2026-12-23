@@ -1,30 +1,25 @@
-"""Role-scoped LLM agent construction.
-
-Each specialist gets its own LangChain agent with only its own tools and
-prompt. The agent cannot call another role's tools.
-"""
+"""LLM provider factory for Genie."""
 
 from __future__ import annotations
-from typing import Any
-import httpx
+
 import socket
 import types
+from functools import lru_cache
+
 import aiohttp
+import httpx
 from langchain_cerebras import ChatCerebras
 from langchain_cloudflare import ChatCloudflareWorkersAI
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 from langchain_huggingface import ChatHuggingFace, HuggingFaceEndpoint
 from langchain_mistralai import ChatMistralAI
-from langchain.agents import create_agent
-from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
-from ..config import settings
-import logging 
 
-log = logging.getLogger(__name__)
+from ..config import settings
 
 
 def _ollama_headers() -> dict[str, str]:
@@ -33,30 +28,14 @@ def _ollama_headers() -> dict[str, str]:
     return {}
 
 
-_ORIG_GETADDRINFO = socket.getaddrinfo
-
-
-def _ipv4_first(*args, **kwargs):
-    infos = _ORIG_GETADDRINFO(*args, **kwargs)
-    return sorted(infos, key=lambda info: info[0] != socket.AF_INET)
-
-
-def _prefer_ipv4() -> None:
-    if socket.getaddrinfo is _ORIG_GETADDRINFO:
-        socket.getaddrinfo = _ipv4_first
-
-
 def _nvidia_model(model_name: str) -> ChatNVIDIA:
-    # NAT64 DNS returns IPv6 first; sort IPv4 first but keep IPv6 as fallback.
-    _prefer_ipv4()
     model = ChatNVIDIA(
         model=model_name,
         api_key=settings.nvidia_api_key,
         max_completion_tokens=settings.llm_max_tokens,
         timeout=settings.llm_timeout,
     )
-    # uvloop resolves through libuv, bypassing the getaddrinfo patch above.
-    # Pinning the connector is the only family switch the SDK exposes.
+    # Pin IPv4 on NVIDIA's aiohttp connector only (without mutating global socket.getaddrinfo).
     client = model._async_client
 
     def _ipv4_session(self):
@@ -155,6 +134,11 @@ def _resolve_model(provider: str, override_model: str | None) -> str:
     return provider_default or settings.llm_model
 
 
+@lru_cache(maxsize=16)
+def _build_model(provider: str, model_name: str) -> BaseChatModel:
+    return models[provider](model_name)
+
+
 def _get_model(
     override_model: str | None = None, override_provider: str | None = None
 ) -> BaseChatModel:
@@ -166,5 +150,5 @@ def _get_model(
             f"{provider} not available; expected one of {tuple(models)}"
         )
 
-    return models[provider](model_name)
+    return _build_model(provider, model_name)
 

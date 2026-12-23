@@ -5,6 +5,7 @@ import { isApiError } from '@/api/errors'
 import type { LoginRequest, SignupRequest, User } from '@/api/schemas/auth'
 import { clearStoredToken, getStoredToken, setStoredToken } from '@/lib/token-storage'
 import { useCartStore } from './cart-store'
+import { useGenieStore } from './genie-store'
 import { useProfileStore } from './profile-store'
 
 export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'unauthenticated'
@@ -71,6 +72,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     clearStoredToken()
     useProfileStore.getState().clearAccount()
     useCartStore.getState().resetLocalState()
+    useGenieStore.getState().resetChat()
     set({ user: null, status: 'unauthenticated' })
   },
 }))

@@ -1,9 +1,9 @@
 from app.agent.agent import (
-    NormalizeToolMessagesMiddleware,
     agent_lifespan,
     compiled_agent,
     stream_agent_events,
 )
+from app.agent.middleware import NormalizeToolMessagesMiddleware
 
 __all__ = [
     "NormalizeToolMessagesMiddleware",
