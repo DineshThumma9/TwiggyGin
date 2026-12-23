@@ -73,7 +73,10 @@ async def mcp_session() -> AsyncGenerator[tuple[AsyncSession, User], None]:
 
 @mcp.tool()
 async def search_restaurants(
-    query: Annotated[str | None, Field(description="Search by restaurant name or cuisine.")] = None,
+    query: Annotated[
+        str | None,
+        Field(description="Search by restaurant name, cuisine, or dish name (e.g. 'paneer biryani')."),
+    ] = None,
     city: Annotated[str | None, Field(description="Defaults to the current user's city.")] = None,
     cuisine: Annotated[
         str | None,

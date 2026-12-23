@@ -119,6 +119,9 @@ async def test_restaurants_search_and_filters(wired_app, session):
         by_cuisine = await client.get("/api/restaurants", params={"city": "Bengaluru", "q": "north", "open_only": True})
         assert [r["id"] for r in by_cuisine.json()] == ["R002"]
 
+        by_dish = await client.get("/api/restaurants", params={"city": "Bengaluru", "q": "dosa", "open_only": True})
+        assert [r["id"] for r in by_dish.json()] == ["R001"]
+
         jain_only = await client.get("/api/restaurants", params={"city": "Bengaluru", "diet": "jain", "open_only": True})
         assert [r["id"] for r in jain_only.json()] == ["R001"]
 

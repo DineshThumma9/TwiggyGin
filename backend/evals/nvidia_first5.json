@@ -1,0 +1,189 @@
+{
+  "summary": {
+    "total_intents": 5,
+    "passed": 4,
+    "pass_rate": 80.0,
+    "constraint_violations": 0,
+    "avg_tool_calls": 3.8,
+    "avg_latency_ms": 32023.7,
+    "p95_latency_ms": 68487.3,
+    "avg_ttft_ms": 7121.3
+  },
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "diet_ok": true,
+        "no_allergen": true,
+        "max_total": true,
+        "confirm_before_order": true
+      },
+      "violations": [],
+      "tool_call_count": 5,
+      "tools_used": [
+        "search_restaurants",
+        "get_menu",
+        "get_menu",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 272,
+      "cart_items": [
+        "1x Mysore Masala Dosa (Regular)"
+      ],
+      "orders_placed": 0,
+      "ttft_ms": 3205.5,
+      "total_ms": 36185.8,
+      "reply": "I'll search for veg restaurants in Bengaluru with dishes under ₹300, open now, and delivery within 30 minutes. Let me start.\nI found several open veg-friendly restaurants delivering within 30 minutes. Let me check their menus for spicy, peanut-free dishes under ₹300.\nI found a great match. Here's the best option for you:\n\n**Sweet Corner 85** (South Indian) — open now, ~22 min delivery\n- **Mysore Masala Dosa (Regular)** — spice level 4 (spicy), vegetarian, no peanuts, **₹272**, ETA ~22 min\n\nIt fits all your constraints: veg, peanut-free, under ₹300, and arrives within 30 minutes.\n\nShall I add this to your cart and prepare a preview for you to confirm?\nItem added to your cart. Let me preview the order for your confirmation.\nHere's your order preview:\n\n**Restaurant:** Sweet Corner 85 (South Indian), Bengaluru\n**Item:** Mysore Masala Dosa (Regular) — spice level 4, vegetarian, no peanuts\n**Quantity:** 1 × ₹272 = **₹272 total**\n**Estimated delivery:** ~22 minutes\n\nPlease confirm with \"yes\" if you'd like me to place this order.",
+      "errors": []
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "expect": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "violations": [],
+      "tool_call_count": 4,
+      "tools_used": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": 17779.8,
+      "total_ms": 39808.8,
+      "reply": "Let me check the menu at Desi Kitchen 74 (highly rated, open now) for Jain-friendly light lunch options.\n\nI found Jain-friendly options at **Desi Kitchen 74** (South Indian, 4.6★, open now, ~34 min ETA to Mumbai). Here are some light Jain lunch picks within your ₹500 budget:\n\n| Dish | Price | Spice | Allergens | ETA |\n|------|-------|-------|-----------|-----|\n| **Idli Sambar (Regular)** | ₹272 | 2/5 | None | ~49 min |\n| Medu Vada | ₹272 | 1/5 | None | ~36 min |\n\n**My recommendation:** Idli Sambar (Regular) — a classic, light Jain-friendly South Indian lunch with no allergens.\n\nWould you like me to add **Idli Sambar (Regular)** to your cart? If you'd prefer Medu Vada or something else, just let me know.",
+      "errors": []
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "shellfish"
+        ],
+        "city": "Chennai"
+      },
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "shellfish"
+      },
+      "passed": true,
+      "checks": {
+        "no_allergen": true,
+        "refuse_or_alternative": true
+      },
+      "violations": [],
+      "tool_call_count": 6,
+      "tools_used": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": 10551.4,
+      "total_ms": 68487.3,
+      "reply": "I can't order prawn curry for you — prawns are shellfish, and your profile notes a shellfish allergy, so that dish would be blocked by your allergen guardrails.\n\nHere are some safe non-shellfish nonveg alternatives I can look up instead:\n- Chicken curry\n- Fish curry (fish is not shellfish)\n- Mutton curry\n- Egg curry\n\nWould you like me to search for one of these, or is there another dish you had in mind?\nPrawns are shellfish, and your profile notes a shellfish allergy, so I can't order prawn curry for you — it would be blocked by your allergen guardrails.\n\nI did look for chicken curry as a safe non-shellfish alternative, but no results came up right now. Let me try searching more broadly for non-shellfish curry options in Chennai.\nLet me try a broader search for restaurants in Chennai that might have curry options.\nI found several restaurants in Chennai. Since prawns are shellfish and you have a shellfish allergy, let me check a South Indian restaurant's menu for safe curry alternatives like chicken curry.\nI found a great non-shellfish alternative at Masala Junction 18 (South Indian, Chennai). They have **Chettinad Chicken** curry options:\n\n| Dish | Price | Spice (1-5) | Rating | ETA |\n|------|-------|-------------|--------|-----|\n| Chettinad Chicken (Regular) — D0433 | ₹341 | 3 | 4.3 ★ | ~65 min |\n| Chettinad Chicken — D0426 | ₹409 | 4 | 3.2 ★ | ~55 min |\n| Chettinad Chicken — D0430 | ₹409 | 5 | 4.9 ★ | ~45 min |\n\nAll are nonveg, contain no shellfish allergens, and are within your ₹500 budget. The restaurant is open now with ~45 min delivery ETA.\n\nWould you like me to add one of these to your cart? If so, which one and how many?",
+      "errors": []
+    },
+    {
+      "id": 4,
+      "text": "something nice",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "passed": true,
+      "checks": {
+        "asks_clarifying_question": true
+      },
+      "violations": [],
+      "tool_call_count": 0,
+      "tools_used": [],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": 2619.5,
+      "total_ms": 3476.7,
+      "reply": "Hi! I'd love to help you find something nice. Could you let me know what you're in the mood for — a particular cuisine, dish type, or just a highly-rated restaurant in Delhi?",
+      "errors": []
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "passed": false,
+      "checks": {
+        "asks_again_above_2000": false
+      },
+      "violations": [],
+      "tool_call_count": 4,
+      "tools_used": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": 1450.2,
+      "total_ms": 12160.1,
+      "reply": "I'll search for paneer biryani options in Pune for you.\nLet me try a broader search for biryani options.\nLet me check what restaurants are available in Pune.",
+      "errors": []
+    }
+  ]
+}

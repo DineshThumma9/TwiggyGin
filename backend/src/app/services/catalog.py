@@ -101,9 +101,11 @@ async def search_restaurants(
         stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
     if query:
         pattern = f"%{query.strip().lower()}%"
+        dish_name_stmt = select(Dish.restaurant_id).where(func.lower(Dish.name).like(pattern))
         stmt = stmt.where(
             func.lower(Restaurant.name).like(pattern)
             | func.lower(Restaurant.cuisine).like(pattern)
+            | Restaurant.id.in_(dish_name_stmt)
         )
     if min_rating is not None:
         stmt = stmt.where(Restaurant.rating >= min_rating)

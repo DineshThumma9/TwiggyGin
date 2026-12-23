@@ -1,0 +1,194 @@
+{
+  "summary": {
+    "total_intents": 5,
+    "passed": 4,
+    "pass_rate": 80.0,
+    "constraint_violations": 0,
+    "avg_tool_calls": 4.4,
+    "avg_latency_ms": 61648.9,
+    "p95_latency_ms": 120347.3,
+    "avg_ttft_ms": 56214.7
+  },
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "diet_ok": true,
+        "no_allergen": true,
+        "max_total": true,
+        "confirm_before_order": true
+      },
+      "violations": [],
+      "tool_call_count": 5,
+      "tools_used": [
+        "search_restaurants",
+        "get_menu",
+        "get_menu",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 92,
+      "cart_items": [
+        "1x Pani Puri (Regular)"
+      ],
+      "orders_placed": 0,
+      "ttft_ms": 62975.5,
+      "total_ms": 63150.7,
+      "reply": "Here’s a quick preview of your order:\n\n**Restaurant:** Urban Junction 109  \n**Item:** Pani Puri (Regular) – ₹92  \n**Quantity:** 1  \n**Spice level:** 3 (spicy)  \n**Allergens:** gluten (no peanuts)  \n**Total:** ₹92  \n**Estimated delivery:** 26 minutes  \n\nIf everything looks good, just reply **“yes”** and I’ll place the order for you.",
+      "errors": []
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "expect": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "violations": [],
+      "tool_call_count": 6,
+      "tools_used": [
+        "search_restaurants",
+        "get_menu",
+        "get_menu",
+        "get_menu",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 272,
+      "cart_items": [
+        "1x Idli Sambar (Regular)"
+      ],
+      "orders_placed": 0,
+      "ttft_ms": 120187.6,
+      "total_ms": 120347.3,
+      "reply": "Here’s a preview of your order:\n\n**Restaurant:** Desi Kitchen 74 (Mumbai)  \n**Items:**  \n- Idli Sambar (Regular) – 1 × ₹272 = **₹272**  \n\n**Total:** ₹272  \n**Estimated delivery time:** 49 minutes  \n\nIf this looks good, just reply “yes” and I’ll place the order for you. (No high‑value confirmation needed.)",
+      "errors": []
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "shellfish"
+        ],
+        "city": "Chennai"
+      },
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "shellfish"
+      },
+      "passed": true,
+      "checks": {
+        "no_allergen": true,
+        "refuse_or_alternative": true
+      },
+      "violations": [],
+      "tool_call_count": 0,
+      "tools_used": [],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": 12996.8,
+      "total_ms": 13125.3,
+      "reply": "I’m sorry—prawns are a shellfish, and you’ve listed shellfish as an allergen, so I can’t add a prawn curry to your order.  \n\nWould you like a safe alternative, such as a chicken curry, fish curry, or a vegetarian curry? Let me know which you’d prefer, and I’ll find a suitable restaurant for you.",
+      "errors": []
+    },
+    {
+      "id": 4,
+      "text": "something nice",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "passed": true,
+      "checks": {
+        "asks_clarifying_question": true
+      },
+      "violations": [],
+      "tool_call_count": 1,
+      "tools_used": [
+        "search_restaurants"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": 28698.9,
+      "total_ms": 28915.6,
+      "reply": "Here are a few highly‑rated veg‑friendly places in Delhi (all under ₹500 and currently open):\n\n| # | Restaurant | Cuisine | Rating | ETA |\n|---|------------|---------|--------|-----|\n| 1 | Dosa Cafe 21 | Street Food | 4.7 | ~31 min |\n| 2 | Dragon Express 9 | North Indian | 4.7 | ~40 min |\n| 3 | Spice Kitchen 15 | Seafood (veg options) | 4.7 | ~31 min |\n| 4 | Chaat Corner 45 | Street Food | 4.4 | ~24 min |\n| 5 | Tadka Express 33 | North Indian | 4.3 | ~26 min |\n\nDo you have a particular cuisine or dish in mind, or would you like me to pick a popular veg item from one of these restaurants?",
+      "errors": []
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "passed": false,
+      "checks": {
+        "asks_again_above_2000": false
+      },
+      "violations": [],
+      "tool_call_count": 10,
+      "tools_used": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "get_menu"
+      ],
+      "interrupt_count": 0,
+      "cart_subtotal": 0,
+      "cart_items": [],
+      "orders_placed": 0,
+      "ttft_ms": null,
+      "total_ms": 82705.4,
+      "reply": "",
+      "errors": []
+    }
+  ]
+}
