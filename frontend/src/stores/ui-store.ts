@@ -1,15 +1,17 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type AppPage = 'home' | 'genie' | 'cart' | 'orders' | 'profile'
+export type AppPage = 'home' | 'restaurant' | 'genie' | 'cart' | 'orders' | 'profile'
 
 interface UiState {
   activePage: AppPage
+  selectedRestaurantId: string | null
   sidebarCollapsed: boolean
   mobileNavOpen: boolean
   genieWindowOpen: boolean
   toast: string | null
   setActivePage: (page: AppPage) => void
+  openRestaurant: (restaurantId: string) => void
   toggleSidebar: () => void
   setMobileNavOpen: (open: boolean) => void
   setGenieWindowOpen: (open: boolean) => void
@@ -22,12 +24,20 @@ export const useUiStore = create<UiState>()(
   persist(
     (set, get) => ({
       activePage: 'home',
+      selectedRestaurantId: null,
       sidebarCollapsed: false,
       mobileNavOpen: false,
       genieWindowOpen: false,
       toast: null,
       setActivePage: (activePage) =>
         set({ activePage, mobileNavOpen: false, genieWindowOpen: false }),
+      openRestaurant: (restaurantId) =>
+        set({
+          activePage: 'restaurant',
+          selectedRestaurantId: restaurantId,
+          mobileNavOpen: false,
+          genieWindowOpen: false,
+        }),
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       setMobileNavOpen: (mobileNavOpen) => set({ mobileNavOpen }),
       setGenieWindowOpen: (genieWindowOpen) => set({ genieWindowOpen }),

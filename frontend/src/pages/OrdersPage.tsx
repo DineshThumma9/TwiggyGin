@@ -57,7 +57,7 @@ function formatOrderTime(iso: string) {
   })} · ${date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
-function OrderCard({ order, index, locality }: { order: Order; index: number; locality: string }) {
+function OrderCard({ order, locality }: { order: Order; locality: string }) {
   const cancelOrder = useCartStore((state) => state.cancelOrder)
   const showToast = useUiStore((state) => state.showToast)
   const cancelled = order.status === 'CANCELLED'
@@ -68,10 +68,7 @@ function OrderCard({ order, index, locality }: { order: Order; index: number; lo
   const cancellable = order.status === 'PLACED' || order.status === 'ACCEPTED'
 
   return (
-    <article
-      className="rise-in rounded-[28px] bg-card p-4 shadow-card sm:p-6"
-      style={{ animationDelay: `${index * 70}ms` }}
-    >
+    <article className="rounded-2xl border border-line bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -325,7 +322,7 @@ export function OrdersPage() {
 
   return (
     <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto flex min-h-full max-w-[1120px] flex-col px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
+      <div className="mx-auto flex min-h-full max-w-[1440px] flex-col px-4 py-6 pb-16 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
@@ -349,7 +346,7 @@ export function OrdersPage() {
 
         {orders.length === 0 ? (
           <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
-            <div className="rise-in flex min-h-[460px] flex-col items-center justify-center rounded-[30px] bg-card px-6 py-10 text-center shadow-card">
+            <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-line bg-card px-6 py-10 text-center">
               <span className="flex size-14 items-center justify-center rounded-[22px] bg-mist text-pine">
                 <ReceiptText size={24} />
               </span>
@@ -448,12 +445,9 @@ export function OrdersPage() {
             </div>
 
             <aside className="flex flex-col gap-4">
-              <section
-                className="rise-in rounded-[28px] bg-card p-5 shadow-card"
-                style={{ animationDelay: '80ms' }}
-              >
+              <section className="rounded-2xl border border-line bg-card p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
+                  <h2 className="flex items-center gap-1.5 font-display text-base font-semibold text-ink">
                     <Cookie size={16} className="text-pine" />
                     Start with a favourite
                   </h2>
@@ -481,11 +475,8 @@ export function OrdersPage() {
                 </button>
               </section>
 
-              <section
-                className="rise-in rounded-[28px] bg-card p-5 shadow-card"
-                style={{ animationDelay: '140ms' }}
-              >
-                <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
+              <section className="rounded-2xl border border-line bg-card p-5">
+                <h2 className="flex items-center gap-1.5 font-display text-base font-semibold text-ink">
                   <MapPin size={15} className="text-pine" />
                   Delivery details
                 </h2>
@@ -501,10 +492,7 @@ export function OrdersPage() {
         ) : (
           <>
             <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div
-                className="rise-in flex items-center gap-3 rounded-[22px] bg-card p-4 shadow-soft"
-                style={{ animationDelay: '40ms' }}
-              >
+              <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-4">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
                   <Clock size={17} />
                 </span>
@@ -515,10 +503,7 @@ export function OrdersPage() {
                   <p className="mt-1 text-[11px] text-ink-soft">In progress</p>
                 </div>
               </div>
-              <div
-                className="rise-in flex items-center gap-3 rounded-[22px] bg-card p-4 shadow-soft"
-                style={{ animationDelay: '90ms' }}
-              >
+              <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-4">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
                   <ReceiptText size={17} />
                 </span>
@@ -531,10 +516,7 @@ export function OrdersPage() {
                   </p>
                 </div>
               </div>
-              <div
-                className="rise-in flex items-center gap-3 rounded-[22px] bg-card p-4 shadow-soft"
-                style={{ animationDelay: '140ms' }}
-              >
+              <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-4">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
                   <Sparkles size={17} className="text-amber" />
                 </span>
@@ -549,17 +531,14 @@ export function OrdersPage() {
 
             <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
               <div className="space-y-4">
-                {orders.map((order, index) => (
-                  <OrderCard key={order.id} order={order} index={index} locality={locality} />
+                {orders.map((order) => (
+                  <OrderCard key={order.id} order={order} locality={locality} />
                 ))}
               </div>
 
               <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
                 {canReorder && latest && (
-                  <section
-                    className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-                    style={{ animationDelay: '80ms' }}
-                  >
+                  <section className="rounded-2xl border border-line bg-card p-5">
                     <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
                       <RotateCcw size={15} className="text-pine" />
                       Order again
@@ -594,10 +573,7 @@ export function OrdersPage() {
                   </section>
                 )}
 
-                <section
-                  className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-                  style={{ animationDelay: '140ms' }}
-                >
+                <section className="rounded-2xl border border-line bg-card p-5">
                   <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
                     <MapPin size={15} className="text-pine" />
                     Delivery details

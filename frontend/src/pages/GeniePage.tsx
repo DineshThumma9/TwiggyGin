@@ -67,22 +67,20 @@ export function GeniePage() {
   const allergenLabels = allergens.map((item) => item.replace('_', ' '))
 
   return (
-    <div className="h-full overflow-hidden p-3 sm:p-6 lg:p-8">
-      <div className="mx-auto flex h-full max-w-[1280px] gap-5">
-        <section className="rise-in flex min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] bg-card shadow-card sm:rounded-[30px]">
-          <div className="flex shrink-0 items-center justify-between gap-3 bg-paper/50 px-4 py-3.5 sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mist">
-                <RobotAvatar size={31} />
-              </span>
+    <div className="h-full overflow-hidden p-3 sm:p-5">
+      <div className="mx-auto flex h-full max-w-[1440px] gap-4">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-paper/60 px-4 py-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <RobotAvatar size={26} />
               <div className="min-w-0">
-                <h1 className="font-display text-[20px] leading-tight font-bold tracking-[-0.025em] text-ink">
+                <h1 className="font-display text-base leading-tight font-semibold tracking-[-0.02em] text-ink">
                   Genie
                 </h1>
-                <p className="flex items-center gap-1.5 truncate text-[11px] font-medium text-ink-soft">
+                <p className="flex items-center gap-1.5 truncate text-[11px] text-ink-soft">
                   <span className="size-1.5 shrink-0 rounded-full bg-online" />
                   <span className="truncate">
-                    Ordering agent · 8 MCP tools connected · {locality}
+                    8 MCP tools · {locality}
                   </span>
                 </p>
               </div>
@@ -91,7 +89,7 @@ export function GeniePage() {
               type="button"
               onClick={resetChat}
               disabled={messages.length === 0}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist disabled:cursor-default disabled:opacity-45"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:cursor-default disabled:opacity-45"
             >
               <RotateCcw size={13} />
               New chat
@@ -102,11 +100,8 @@ export function GeniePage() {
           </div>
         </section>
 
-        <aside className="hidden w-[304px] shrink-0 flex-col gap-4 overflow-y-auto pb-1 app-scrollbar xl:flex">
-          <div
-            className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-            style={{ animationDelay: '60ms' }}
-          >
+        <aside className="hidden w-[300px] shrink-0 flex-col gap-3 overflow-y-auto pb-1 app-scrollbar xl:flex">
+          <div className="rounded-2xl border border-line bg-card p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
                 Ordering rules
@@ -151,10 +146,7 @@ export function GeniePage() {
           </div>
 
           {items > 0 ? (
-            <div
-              className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-              style={{ animationDelay: '110ms' }}
-            >
+            <div className="rounded-2xl border border-line bg-card p-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
                   <ShoppingBag size={15} className="text-pine" />
@@ -200,10 +192,7 @@ export function GeniePage() {
           ) : null}
 
           {activeOrder ? (
-            <div
-              className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-              style={{ animationDelay: '150ms' }}
-            >
+            <div className="rounded-2xl border border-line bg-card p-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
                   <ReceiptText size={15} className="text-pine" />
@@ -232,11 +221,8 @@ export function GeniePage() {
             </div>
           ) : null}
 
-          <div
-            className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-            style={{ animationDelay: '160ms' }}
-          >
-            <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
+          <div className="rounded-2xl border border-line bg-card p-4">
+            <h2 className="flex items-center gap-1.5 font-display text-sm font-semibold text-ink">
               <ShieldCheck size={16} className="text-pine" />
               How ordering stays safe
             </h2>
@@ -257,11 +243,8 @@ export function GeniePage() {
             </div>
           </div>
 
-          <div
-            className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-            style={{ animationDelay: '210ms' }}
-          >
-            <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
+          <div className="rounded-2xl border border-line bg-card p-4">
+            <h2 className="flex items-center gap-1.5 font-display text-sm font-semibold text-ink">
               <MessageSquareText size={15} className="text-pine" />
               Try asking
             </h2>

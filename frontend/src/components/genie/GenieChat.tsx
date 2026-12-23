@@ -195,24 +195,16 @@ function EmptyState({ floating }: { floating: boolean }) {
 
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-2 py-6 text-center">
-      <span className="relative flex size-14 items-center justify-center rounded-[22px] bg-mist">
-        {!floating && (
-          <span
-            className="genie-pulse absolute inset-0 rounded-[22px] bg-mist-deep blur-[2px]"
-            aria-hidden="true"
-          />
-        )}
-        <span className="relative flex">
-          <RobotAvatar size={38} />
-        </span>
+      <span className="flex size-12 items-center justify-center rounded-xl border border-line bg-paper">
+        <RobotAvatar size={30} />
       </span>
       <h2
         className={cn(
-          'mt-3.5 font-display font-bold tracking-[-0.03em] text-ink',
-          floating ? 'text-[22px] leading-tight' : 'text-[30px] leading-tight sm:text-[34px]',
+          'mt-3 font-display font-semibold tracking-[-0.025em] text-ink',
+          floating ? 'text-lg leading-tight' : 'text-2xl leading-tight',
         )}
       >
-        Hey {name}, what are you craving?
+        What are you craving, {name}?
       </h2>
       <p
         className={cn(
@@ -248,7 +240,7 @@ function EmptyState({ floating }: { floating: boolean }) {
             type="button"
             disabled={isThinking}
             onClick={() => void sendPrompt(prompt)}
-            className="group flex items-start gap-2.5 rounded-2xl bg-paper px-3.5 py-3 text-left text-xs leading-relaxed font-medium text-ink-soft shadow-soft transition duration-200 hover:-translate-y-0.5 hover:bg-mist hover:text-pine hover:shadow-card disabled:opacity-60"
+            className="group flex items-start gap-2.5 rounded-xl border border-line bg-paper px-3 py-2.5 text-left text-xs leading-relaxed font-medium text-ink-soft transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
           >
             <Sparkles size={14} className="mt-0.5 shrink-0 text-amber" />
             <span className="flex-1">{prompt}</span>
@@ -307,7 +299,7 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
             {messages.map((message) =>
               message.role === 'user' ? (
                 <div key={message.id} className="msg-in flex justify-end">
-                  <div className="max-w-[86%] rounded-[22px] rounded-br-md bg-pine px-4 py-2.5 text-sm leading-relaxed text-paper shadow-[0_12px_24px_-18px_rgba(22,84,63,0.9)]">
+                  <div className="max-w-[86%] rounded-2xl rounded-br-sm bg-pine px-3.5 py-2 text-sm leading-relaxed text-paper">
                     {message.text}
                   </div>
                 </div>

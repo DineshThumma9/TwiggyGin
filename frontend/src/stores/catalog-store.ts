@@ -2,7 +2,12 @@ import { create } from 'zustand'
 
 import { searchDishes, searchRestaurants } from '@/api/endpoints/catalog'
 import { isApiError } from '@/api/errors'
-import type { CatalogDish, DishSearchParams, Restaurant } from '@/api/schemas/catalog'
+import type {
+  CatalogDish,
+  DishSearchParams,
+  Restaurant,
+  RestaurantSearchParams,
+} from '@/api/schemas/catalog'
 import type { Allergen } from '@/api/schemas/common'
 
 export type FoodPreference = 'all' | 'veg' | 'egg' | 'nonveg'
@@ -61,6 +66,32 @@ interface CatalogState {
 
 let dishRequestCounter = 0
 let restaurantRequestCounter = 0
+
+function buildRestaurantParams(
+  city: string,
+  query: string,
+  activeFilters: FilterId[],
+  foodPreference: FoodPreference,
+): RestaurantSearchParams {
+  const active = new Set(activeFilters)
+  const params: RestaurantSearchParams = {
+    city,
+    open_only: true,
+    sort_by: 'rating',
+    limit: 20,
+  }
+  const trimmed = query.trim()
+  if (trimmed) params.q = trimmed
+  if (active.has('jain')) params.diet = 'jain'
+  else if (foodPreference === 'veg') params.diet = 'veg'
+  else if (foodPreference === 'egg') params.diet = 'eggetarian'
+  else if (foodPreference === 'nonveg') params.diet = 'nonveg'
+
+  if (active.has('under-30')) params.max_eta_mins = 30
+  if (active.has('under-300')) params.max_price = 300
+  if (active.has('top-rated')) params.min_rating = 4.4
+  return params
+}
 
 function buildDishParams(
   city: string,
@@ -142,14 +173,12 @@ export const useCatalogStore = create<CatalogState>()((set, get) => ({
   },
   fetchRestaurants: async (city) => {
     const requestId = ++restaurantRequestCounter
+    const { query, activeFilters, foodPreference } = get()
     set({ isLoadingRestaurants: true })
     try {
-      const restaurants = await searchRestaurants({
-        city,
-        open_only: true,
-        sort_by: 'rating',
-        limit: 20,
-      })
+      const restaurants = await searchRestaurants(
+        buildRestaurantParams(city, query, activeFilters, foodPreference),
+      )
       if (requestId !== restaurantRequestCounter) return
       set({ restaurants, isLoadingRestaurants: false })
     } catch {

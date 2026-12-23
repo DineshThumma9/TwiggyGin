@@ -61,6 +61,7 @@ export function CartPage() {
   const locality = useProfileStore((state) => state.locality)
   const city = useProfileStore((state) => state.city)
   const setActivePage = useUiStore((state) => state.setActivePage)
+  const openRestaurant = useUiStore((state) => state.openRestaurant)
   const showToast = useUiStore((state) => state.showToast)
 
   const items = cartCount(lines)
@@ -195,7 +196,7 @@ export function CartPage() {
   if (lines.length === 0) {
     return (
       <div className="h-full overflow-y-auto app-scrollbar">
-        <div className="mx-auto max-w-[1120px] px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
+        <div className="mx-auto max-w-[1440px] px-4 py-6 pb-16 sm:px-6 lg:px-8">
           <div>
             <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
               Your basket
@@ -206,7 +207,7 @@ export function CartPage() {
           </div>
 
           <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="rise-in flex min-h-[330px] flex-col items-center justify-center rounded-[30px] bg-card px-6 py-10 text-center shadow-card">
+            <div className="flex min-h-[330px] flex-col items-center justify-center rounded-2xl border border-line bg-card px-6 py-10 text-center">
               <span className="flex size-14 items-center justify-center rounded-[22px] bg-mist text-pine">
                 <ShoppingBag size={24} />
               </span>
@@ -258,10 +259,7 @@ export function CartPage() {
             </div>
 
             <aside className="flex flex-col gap-4">
-              <div
-                className="rise-in rounded-[26px] bg-pine p-5 text-paper shadow-[0_22px_48px_-34px_rgba(22,84,63,0.85)]"
-                style={{ animationDelay: '80ms' }}
-              >
+              <div className="rounded-2xl bg-pine p-5 text-paper">
                 <span className="flex size-9 items-center justify-center rounded-2xl bg-paper/10">
                   <Sparkles size={16} />
                 </span>
@@ -282,10 +280,7 @@ export function CartPage() {
                 </button>
               </div>
 
-              <div
-                className="rise-in rounded-[26px] bg-card p-5 shadow-card"
-                style={{ animationDelay: '140ms' }}
-              >
+              <div className="rounded-2xl border border-line bg-card p-5">
                 <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
                   <ShieldCheck size={15} className="text-pine" />
                   Your guardrails
@@ -358,7 +353,7 @@ export function CartPage() {
 
   return (
     <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto max-w-[1120px] px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
+      <div className="mx-auto max-w-[1440px] px-4 py-6 pb-16 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
@@ -380,13 +375,17 @@ export function CartPage() {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_350px]">
           <div className="space-y-4">
-            <div className="rise-in flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-card p-4 shadow-soft sm:px-5">
+            <button
+              type="button"
+              onClick={() => openRestaurant(firstLine.restaurantId)}
+              className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card p-4 text-left transition-colors hover:border-pine/40 sm:px-5"
+            >
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mist font-display text-xl font-bold text-pine">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-mist font-display text-lg font-semibold text-pine">
                   {firstLine.restaurantName.charAt(0)}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
+                  <p className="truncate font-display text-base font-semibold tracking-[-0.02em] text-ink">
                     {firstLine.restaurantName}
                   </p>
                   <p className="truncate text-xs text-ink-soft">
@@ -394,28 +393,28 @@ export function CartPage() {
                     {activeRestaurant?.distance_km != null
                       ? ` · ${activeRestaurant.distance_km} km`
                       : ''}
+                    {' · View menu'}
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-mist px-3 py-1.5 text-pine">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-mist px-2.5 py-1 text-pine">
                   <Clock size={12} />
                   {eta} min
                 </span>
                 {activeRestaurant && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3 py-1.5 text-ink-soft">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-paper px-2.5 py-1 text-ink-soft tabular-nums">
                     <Star size={11} className="fill-amber text-amber" />
                     {activeRestaurant.rating.toFixed(1)}
                   </span>
                 )}
               </div>
-            </div>
+            </button>
 
-            {lines.map((line, index) => (
+            {lines.map((line) => (
               <article
                 key={line.dishId}
-                className="rise-in rounded-[24px] bg-card p-3.5 shadow-soft sm:p-4"
-                style={{ animationDelay: `${60 + index * 55}ms` }}
+                className="rounded-2xl border border-line bg-card p-3.5 sm:p-4"
               >
                 <div className="flex gap-3.5">
                   <FoodImage
@@ -538,8 +537,8 @@ export function CartPage() {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
-            <div className="rise-in rounded-[28px] bg-card p-5 shadow-card">
-              <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
+            <div className="rounded-2xl border border-line bg-card p-5">
+              <h2 className="font-display text-lg font-semibold tracking-[-0.02em] text-ink">
                 Order summary
               </h2>
 

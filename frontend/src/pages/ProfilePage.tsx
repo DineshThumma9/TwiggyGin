@@ -90,7 +90,7 @@ export function ProfilePage() {
 
   return (
     <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto max-w-[1120px] px-4 py-6 pb-16 sm:px-6 lg:px-8 lg:py-8">
+      <div className="mx-auto max-w-[1440px] px-4 py-6 pb-16 sm:px-6 lg:px-8">
         <div>
           <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
             Profile
@@ -102,7 +102,7 @@ export function ProfilePage() {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-5">
-            <section className="rise-in rounded-[28px] bg-card p-5 shadow-card sm:p-6">
+            <section className="rounded-2xl border border-line bg-card p-5">
               <div className="flex flex-wrap items-center gap-4">
                 <span className="flex size-16 shrink-0 items-center justify-center rounded-[22px] bg-pine font-display text-[28px] font-bold text-paper">
                   {initial}
@@ -173,10 +173,7 @@ export function ProfilePage() {
               </div>
             </section>
 
-            <section
-              className="rise-in rounded-[28px] bg-card p-5 shadow-card sm:p-6"
-              style={{ animationDelay: '70ms' }}
-            >
+            <section className="rounded-2xl border border-line bg-card p-5">
               <div>
                 <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
                   Food preferences
@@ -301,10 +298,7 @@ export function ProfilePage() {
               </div>
             </section>
 
-            <section
-              className="rise-in rounded-[28px] bg-card p-5 shadow-card sm:p-6"
-              style={{ animationDelay: '140ms' }}
-            >
+            <section className="rounded-2xl border border-line bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
@@ -346,10 +340,7 @@ export function ProfilePage() {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
-            <section
-              className="rise-in rounded-[28px] bg-card p-5 shadow-card"
-              style={{ animationDelay: '90ms' }}
-            >
+            <section className="rounded-2xl border border-line bg-card p-5">
               <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink">
                 Current rules
               </h2>
@@ -399,10 +390,7 @@ export function ProfilePage() {
               </button>
             </section>
 
-            <section
-              className="rise-in rounded-[28px] bg-card p-5 shadow-card"
-              style={{ animationDelay: '150ms' }}
-            >
+            <section className="rounded-2xl border border-line bg-card p-5">
               <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
                 <MapPin size={15} className="text-pine" />
                 Delivery details
@@ -414,10 +402,7 @@ export function ProfilePage() {
               </p>
             </section>
 
-            <section
-              className="rise-in rounded-[28px] bg-card p-5 shadow-card"
-              style={{ animationDelay: '210ms' }}
-            >
+            <section className="rounded-2xl border border-line bg-card p-5">
               <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
                 <Terminal size={15} className="text-pine" />
                 Connected MCP tools

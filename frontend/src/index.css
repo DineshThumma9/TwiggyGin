@@ -103,10 +103,10 @@
   --danger-border: #ecc9c1;
   --online: #2f8a61;
 
-  /* Borderless elevation (light) */
-  --shadow-soft-value: 0 1px 2px rgba(23, 23, 21, 0.03), 0 10px 26px -20px rgba(22, 84, 63, 0.26);
-  --shadow-card-value: 0 1px 2px rgba(23, 23, 21, 0.035), 0 22px 48px -32px rgba(22, 84, 63, 0.38);
-  --shadow-float-value: 0 32px 78px -32px rgba(22, 84, 63, 0.5);
+  /* Flat neutral elevation (light) */
+  --shadow-soft-value: none;
+  --shadow-card-value: none;
+  --shadow-float-value: 0 12px 32px -16px rgba(23, 23, 21, 0.22), 0 0 0 1px var(--line);
 
   /* shadcn/ui tokens */
   --background: #f0f1ec;
@@ -165,10 +165,10 @@
   --danger-border: #57302a;
   --online: #62c795;
 
-  /* Borderless elevation (dark) */
-  --shadow-soft-value: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 12px 30px -24px rgba(0, 0, 0, 0.8);
-  --shadow-card-value: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 24px 50px -32px rgba(0, 0, 0, 0.9);
-  --shadow-float-value: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 36px 84px -34px rgba(0, 0, 0, 0.95);
+  /* Flat neutral elevation (dark) */
+  --shadow-soft-value: none;
+  --shadow-card-value: none;
+  --shadow-float-value: 0 16px 36px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--line);
 
   /* shadcn/ui tokens */
   --background: #0b110e;
@@ -276,18 +276,7 @@
 }
 
 .app-ambient {
-  background:
-    radial-gradient(
-      920px 480px at 92% -8%,
-      color-mix(in srgb, var(--mist) 88%, transparent),
-      transparent 72%
-    ),
-    radial-gradient(
-      760px 440px at 4% 108%,
-      color-mix(in srgb, var(--mist) 62%, transparent),
-      transparent 74%
-    ),
-    var(--paper);
+  background: var(--paper);
 }
 
 .auth-brand-panel {

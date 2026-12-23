@@ -65,57 +65,52 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   return (
     <aside
       className={cn(
-        'relative flex h-full shrink-0 flex-col bg-sidebar shadow-[10px_0_36px_-28px_rgba(22,84,63,0.42)] transition-[width] duration-300 ease-out dark:shadow-[10px_0_36px_-24px_rgba(0,0,0,0.75)]',
-        mobile ? 'w-[278px]' : isCollapsed ? 'w-[84px]' : 'w-[256px]',
+        'relative flex h-full shrink-0 flex-col bg-sidebar transition-[width] duration-200 ease-out',
+        mobile ? 'w-[264px]' : isCollapsed ? 'w-[68px]' : 'w-[240px]',
       )}
     >
       <div
         className={cn(
-          'flex h-16 shrink-0 items-center',
-          isCollapsed ? 'justify-center px-3' : 'gap-2.5 px-4',
+          'flex h-14 shrink-0 items-center',
+          isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-4',
         )}
       >
         <button
           type="button"
           onClick={() => go('home')}
-          className="flex min-w-0 items-center gap-2.5 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-pine/35"
+          className="flex min-w-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-pine/35"
           aria-label="Twiggy home"
         >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-[14px] bg-pine font-display text-[22px] leading-none font-bold text-paper">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-pine font-display text-lg leading-none font-semibold text-paper">
             t
           </span>
           {!isCollapsed && (
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="font-display text-[22px] leading-none font-bold tracking-[-0.04em] text-ink">
-                twiggy
-              </span>
-              <span className="rounded-full bg-mist px-2 py-0.5 text-[10px] font-semibold text-pine">
-                Genie
-              </span>
+            <span className="font-display text-lg leading-none font-semibold tracking-[-0.02em] text-ink">
+              twiggy
             </span>
           )}
         </button>
 
         {!isCollapsed && (
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center">
             {mobile ? (
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                className="flex size-9 items-center justify-center rounded-full text-ink-soft transition hover:bg-paper hover:text-ink"
+                className="flex size-8 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-paper hover:text-ink"
                 aria-label="Close navigation"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={toggleSidebar}
-                className="flex size-9 items-center justify-center rounded-full text-ink-soft transition hover:bg-paper hover:text-ink"
+                className="flex size-8 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-paper hover:text-ink"
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar"
               >
-                <PanelLeftClose size={18} />
+                <PanelLeftClose size={16} />
               </button>
             )}
           </div>
@@ -126,22 +121,22 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         <button
           type="button"
           onClick={toggleSidebar}
-          className="absolute top-[18px] -right-3 z-10 flex size-7 items-center justify-center rounded-full bg-card text-ink-soft shadow-card transition duration-200 hover:scale-105 hover:bg-mist hover:text-pine"
+          className="mx-auto mt-2 flex size-9 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-paper hover:text-ink"
           aria-label="Expand sidebar"
           title="Expand sidebar"
         >
-          <PanelLeftOpen size={14} />
+          <PanelLeftOpen size={16} />
         </button>
       )}
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 app-scrollbar" aria-label="Main">
+      <nav className="flex-1 overflow-y-auto px-3 py-3 app-scrollbar" aria-label="Main">
         {!isCollapsed && (
-          <p className="px-3 pb-2 text-[11px] font-semibold text-ink-soft/75">Order food</p>
+          <p className="px-2.5 pb-1.5 text-[11px] font-medium text-ink-soft">Browse</p>
         )}
         <div className="flex flex-col gap-1">
           {navItems.map((item) => {
             const Icon = item.icon
-            const active = activePage === item.id
+            const active = activePage === item.id || (item.id === 'home' && activePage === 'restaurant')
             return (
               <button
                 key={item.id}
@@ -150,16 +145,16 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 title={isCollapsed ? item.label : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center rounded-2xl text-sm font-medium transition-all duration-200',
+                  'flex h-9 items-center rounded-lg text-sm transition-colors',
                   isCollapsed
-                    ? 'mx-auto size-12 justify-center'
-                    : 'w-full gap-3 px-3 py-2.5',
+                    ? 'mx-auto w-9 justify-center'
+                    : 'w-full gap-2.5 px-2.5',
                   active
-                    ? 'bg-mist font-semibold text-pine'
+                    ? 'bg-mist font-medium text-pine'
                     : 'text-ink-soft hover:bg-paper hover:text-ink',
                 )}
               >
-                <Icon size={18} strokeWidth={active ? 2.2 : 1.9} />
+                <Icon size={16} strokeWidth={1.75} />
                 {!isCollapsed && <span>{item.label}</span>}
               </button>
             )
@@ -168,37 +163,35 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           <button
             type="button"
             onClick={() => go('genie')}
-            title={isCollapsed ? 'Genie — AI ordering agent' : undefined}
+            title={isCollapsed ? 'Genie — ordering agent' : undefined}
             aria-current={activePage === 'genie' ? 'page' : undefined}
             className={cn(
-              'group bg-pine text-paper transition-all duration-200 hover:-translate-y-0.5 hover:bg-pine-soft',
+              'my-2 flex items-center rounded-lg border transition-colors',
               isCollapsed
-                ? 'mx-auto my-2 flex size-12 items-center justify-center rounded-2xl shadow-[0_14px_26px_-16px_rgba(22,84,63,0.9)]'
-                : 'my-2 flex w-full items-center gap-3 rounded-[22px] px-3 py-3 text-left shadow-[0_16px_30px_-20px_rgba(22,84,63,0.85)]',
-              activePage === 'genie' && 'bg-pine-deep shadow-[0_18px_36px_-16px_rgba(22,84,63,0.7)] dark:bg-pine dark:shadow-[0_18px_36px_-14px_rgba(143,203,178,0.45)]',
+                ? 'mx-auto size-10 justify-center'
+                : 'w-full gap-2.5 px-2.5 py-2 text-left',
+              activePage === 'genie'
+                ? 'border-pine bg-pine text-paper'
+                : 'border-line bg-paper text-ink hover:bg-mist',
             )}
           >
-            <span
-              className={cn(
-                'flex shrink-0 items-center justify-center rounded-2xl bg-paper/10',
-                isCollapsed ? 'size-10' : 'size-10',
-              )}
-            >
-              <RobotAvatar size={isCollapsed ? 26 : 28} />
-            </span>
+            <RobotAvatar size={isCollapsed ? 22 : 24} />
             {!isCollapsed && (
               <>
                 <span className="min-w-0 flex-1">
-                  <span className="block font-display text-[15px] leading-tight font-bold tracking-[-0.01em]">
-                    Genie
-                  </span>
-                  <span className="mt-0.5 block truncate text-[11px] font-medium text-mist/80">
-                    Your AI ordering agent
+                  <span className="block text-sm leading-tight font-medium">Genie</span>
+                  <span
+                    className={cn(
+                      'block truncate text-[11px]',
+                      activePage === 'genie' ? 'text-mist' : 'text-ink-soft',
+                    )}
+                  >
+                    Ordering agent
                   </span>
                 </span>
                 <ChevronRight
-                  size={16}
-                  className="text-mist/75 transition group-hover:translate-x-0.5"
+                  size={14}
+                  className={activePage === 'genie' ? 'text-mist' : 'text-ink-soft'}
                 />
               </>
             )}
@@ -216,23 +209,23 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 title={isCollapsed ? item.label : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex items-center rounded-2xl text-sm font-medium transition-all duration-200',
+                  'relative flex h-9 items-center rounded-lg text-sm transition-colors',
                   isCollapsed
-                    ? 'mx-auto size-12 justify-center'
-                    : 'w-full gap-3 px-3 py-2.5',
+                    ? 'mx-auto w-9 justify-center'
+                    : 'w-full gap-2.5 px-2.5',
                   active
-                    ? 'bg-mist font-semibold text-pine'
+                    ? 'bg-mist font-medium text-pine'
                     : 'text-ink-soft hover:bg-paper hover:text-ink',
                 )}
               >
-                <Icon size={18} strokeWidth={active ? 2.2 : 1.9} />
+                <Icon size={16} strokeWidth={1.75} />
                 {!isCollapsed && <span>{item.label}</span>}
                 {badge > 0 && (
                   <span
                     className={cn(
-                      'flex items-center justify-center rounded-full bg-amber font-semibold text-[#1c1408]',
+                      'flex items-center justify-center rounded-full bg-pine font-mono font-medium text-paper tabular-nums',
                       isCollapsed
-                        ? 'absolute top-1 right-1 h-4 min-w-4 px-1 text-[9px]'
+                        ? 'absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-[9px]'
                         : 'ml-auto h-5 min-w-5 px-1.5 text-[10px]',
                     )}
                   >
@@ -245,31 +238,22 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         </div>
       </nav>
 
-      <div className="shrink-0 bg-paper/60 p-3">
-        {!isCollapsed && (
-          <div className="mb-2.5 flex items-center gap-2 px-2 text-[11px] font-medium text-ink-soft">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-online opacity-50" />
-              <span className="relative inline-flex size-2 rounded-full bg-online" />
-            </span>
-            MCP tools connected
-          </div>
-        )}
+      <div className="shrink-0 p-3">
         <button
           type="button"
           onClick={() => go('profile')}
           title={isCollapsed ? `${profileName} · ${locality}` : undefined}
           className={cn(
-            'flex items-center rounded-2xl bg-paper transition hover:bg-mist/70',
-            isCollapsed ? 'mx-auto size-12 justify-center' : 'w-full gap-2.5 px-3 py-2.5 text-left',
+            'flex items-center rounded-lg transition-colors hover:bg-paper',
+            isCollapsed ? 'mx-auto size-9 justify-center' : 'w-full gap-2.5 px-2 py-1.5 text-left',
           )}
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-pine font-display text-sm font-bold text-paper">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pine text-xs font-medium text-paper">
             {initial}
           </span>
           {!isCollapsed && (
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-ink">{profileName}</span>
+              <span className="block truncate text-sm font-medium text-ink">{profileName}</span>
               <span className="block truncate text-[11px] text-ink-soft">
                 {locality}, {city}
               </span>
@@ -283,11 +267,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           title={isCollapsed ? (isAuthenticated ? 'Log out' : 'Sign in') : undefined}
           aria-label={isAuthenticated ? 'Log out' : 'Sign in'}
           className={cn(
-            'mt-2 flex items-center rounded-2xl text-xs font-semibold transition',
+            'mt-1.5 flex h-9 items-center rounded-lg text-xs font-medium transition-colors',
             isAuthenticated
               ? 'text-danger hover:bg-danger-soft'
               : 'text-pine hover:bg-mist',
-            isCollapsed ? 'mx-auto size-10 justify-center' : 'w-full gap-2.5 px-3 py-2',
+            isCollapsed ? 'mx-auto w-9 justify-center' : 'w-full gap-2 px-2.5',
           )}
         >
           {isAuthenticated ? <LogOut size={15} /> : <LogIn size={15} />}
