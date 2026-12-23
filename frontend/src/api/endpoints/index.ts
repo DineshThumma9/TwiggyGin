@@ -1,5 +1,6 @@
 export * from './auth'
 export * from './catalog'
 export * from './cart'
+export * from './chat'
 export * from './orders'
 export * from './system'

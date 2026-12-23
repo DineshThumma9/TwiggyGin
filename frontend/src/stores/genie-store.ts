@@ -1,44 +1,24 @@
 import { create } from 'zustand'
 
-import { searchDishes } from '@/api/endpoints/catalog'
-import type { CatalogDish } from '@/api/schemas/catalog'
-import type { Allergen, VegType } from '@/api/schemas/common'
-import { planGenieOrder } from '@/lib/genie-engine'
+import {
+  streamChat,
+  type ChatDecision,
+  type ChatInterruptPayload,
+  type ChatStreamEvent,
+} from '@/api/endpoints/chat'
+import { ApiError } from '@/api/errors'
 import { getStoredToken } from '@/lib/token-storage'
 import { useCartStore } from './cart-store'
-import { useProfileStore } from './profile-store'
 import { useUiStore } from './ui-store'
 
 export interface GenieToolCall {
+  id: string
   name: string
   summary: string
   detail: string
   duration: string
   done: boolean
-}
-
-export interface GenieCheck {
-  label: string
-  detail: string
   ok: boolean
-}
-
-export interface GenieRecommendation {
-  dishId: string
-  dishName: string
-  dish: CatalogDish
-  restaurantName: string
-  cuisine: string
-  quantity: number
-  unitPrice: number
-  lineTotal: number
-  etaMins: number
-  spiceLevel: number
-  vegType: VegType
-  allergens: Allergen[]
-  confirmationId: string
-  placedOrderId: string | null
-  addedToCart: boolean
 }
 
 export interface GenieMessage {
@@ -46,297 +26,275 @@ export interface GenieMessage {
   role: 'user' | 'assistant'
   text: string
   toolCalls?: GenieToolCall[]
-  checks?: GenieCheck[]
-  recommendation?: GenieRecommendation
+  interrupts?: ChatInterruptPayload[]
+  interruptResolved?: boolean
+  error?: string
+  streaming?: boolean
 }
 
 interface GenieState {
   messages: GenieMessage[]
+  threadId: string | null
   isThinking: boolean
-  pendingPrompt: string | null
-  sendPrompt: (prompt: string) => void
-  confirmRecommendation: (messageId: string) => Promise<string | null>
-  addRecommendationToCart: (messageId: string) => Promise<void>
+  sendPrompt: (prompt: string) => Promise<void>
+  respondToInterrupt: (
+    messageId: string,
+    decision: ChatDecision,
+  ) => Promise<void>
   resetChat: () => void
 }
 
 let messageCounter = 0
-const confirmingMessages = new Set<string>()
+let activeController: AbortController | null = null
+
 function nextMessageId(prefix: 'u' | 'a') {
   messageCounter += 1
   return `${prefix}-${Date.now()}-${messageCounter}`
 }
 
-function nextConfirmationId() {
-  return `CF-${Math.random().toString(36).slice(2, 8).toUpperCase()}-${Math.random()
-    .toString(36)
-    .slice(2, 8)
-    .toUpperCase()}`
+function formatArgsSummary(args: Record<string, unknown>): string {
+  const entries = Object.entries(args)
+  if (entries.length === 0) return 'no arguments'
+  return entries
+    .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
+    .join(' · ')
 }
 
-const quantityWords: Record<string, number> = {
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  '1': 1,
-  '2': 2,
-  '3': 3,
-  '4': 4,
+const cartMutatingTools = new Set(['add_to_cart', 'place_order', 'cancel_order'])
+
+async function runStreamTurn(
+  assistantId: string,
+  payload: Parameters<typeof streamChat>[0],
+  set: (fn: (state: GenieState) => Partial<GenieState>) => void,
+  get: () => GenieState,
+) {
+  if (activeController) activeController.abort()
+  const controller = new AbortController()
+  activeController = controller
+
+  const updateAssistant = (updater: (msg: GenieMessage) => GenieMessage) => {
+    set((state) => ({
+      messages: state.messages.map((msg) => (msg.id === assistantId ? updater(msg) : msg)),
+    }))
+  }
+
+  const handleEvent = (event: ChatStreamEvent) => {
+    switch (event.event) {
+      case 'meta':
+        set(() => ({ threadId: event.data.thread_id }))
+        break
+
+      case 'token':
+        updateAssistant((msg) => ({
+          ...msg,
+          text: msg.text + event.data.text,
+        }))
+        break
+
+      case 'tool_start':
+        updateAssistant((msg) => {
+          const calls = msg.toolCalls ?? []
+          const summary = formatArgsSummary(event.data.args)
+          const existing = calls.findIndex((call) => call.id === event.data.id)
+          const nextCall: GenieToolCall = {
+            id: event.data.id,
+            name: event.data.name,
+            summary,
+            detail: summary,
+            duration: '…',
+            done: false,
+            ok: true,
+          }
+          if (existing >= 0) {
+            const copy = [...calls]
+            copy[existing] = nextCall
+            return { ...msg, toolCalls: copy }
+          }
+          return { ...msg, toolCalls: [...calls, nextCall] }
+        })
+        break
+
+      case 'tool_end':
+        updateAssistant((msg) => {
+          const calls = msg.toolCalls ?? []
+          const duration =
+            event.data.duration_ms !== null ? `${event.data.duration_ms}ms` : 'done'
+          const index = calls.findIndex((call) => call.id === event.data.id)
+          if (index >= 0) {
+            const copy = [...calls]
+            copy[index] = {
+              ...copy[index],
+              detail: event.data.detail || copy[index].detail,
+              duration,
+              done: true,
+              ok: event.data.ok,
+            }
+            return { ...msg, toolCalls: copy }
+          }
+          return {
+            ...msg,
+            toolCalls: [
+              ...calls,
+              {
+                id: event.data.id,
+                name: event.data.name,
+                summary: event.data.detail,
+                detail: event.data.detail,
+                duration,
+                done: true,
+                ok: event.data.ok,
+              },
+            ],
+          }
+        })
+        if (event.data.ok && cartMutatingTools.has(event.data.name)) {
+          const cart = useCartStore.getState()
+          void cart.fetchCart()
+          if (event.data.name === 'place_order' || event.data.name === 'cancel_order') {
+            void cart.fetchOrders()
+          }
+        }
+        break
+
+      case 'interrupt':
+        updateAssistant((msg) => ({
+          ...msg,
+          interrupts: event.data.interrupts,
+          interruptResolved: false,
+        }))
+        break
+
+      case 'done':
+        set(() => ({ threadId: event.data.thread_id }))
+        break
+
+      case 'error':
+        updateAssistant((msg) => ({
+          ...msg,
+          error: event.data.message,
+          text: msg.text || event.data.message,
+        }))
+        break
+    }
+  }
+
+  try {
+    await streamChat(payload, handleEvent, { signal: controller.signal })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+    const message =
+      error instanceof ApiError
+        ? error.message
+        : 'Could not stream Genie response. Please try again.'
+    updateAssistant((msg) => ({
+      ...msg,
+      error: message,
+      text: msg.text || message,
+    }))
+    useUiStore.getState().showToast(message)
+  } finally {
+    if (activeController === controller) {
+      activeController = null
+    }
+    if (get().messages.some((msg) => msg.id === assistantId)) {
+      updateAssistant((msg) => ({ ...msg, streaming: false }))
+    }
+    set(() => ({ isThinking: false }))
+  }
 }
 
 export const useGenieStore = create<GenieState>()((set, get) => ({
   messages: [],
+  threadId: null,
   isThinking: false,
-  pendingPrompt: null,
-  sendPrompt: (rawPrompt) => {
+
+  sendPrompt: async (rawPrompt) => {
     const prompt = rawPrompt.trim()
     if (!prompt || get().isThinking) return
-    const userMessage: GenieMessage = { id: nextMessageId('u'), role: 'user', text: prompt }
-    set((state) => ({
-      messages: [...state.messages, userMessage],
-      isThinking: true,
-      pendingPrompt: prompt,
-    }))
 
-    window.setTimeout(() => {
-      void (async () => {
-      const profile = useProfileStore.getState()
-      const previous = [...get().messages]
-        .reverse()
-        .find(
-          (message) =>
-            message.role === 'assistant' &&
-            message.recommendation &&
-            !message.recommendation.placedOrderId,
-        )
-      const quantityMatch = prompt.match(
-        /(?:make (?:it|that)|set (?:it|that) to|change (?:it|that) to|i(?:'ll| will) take)\s+(one|two|three|four|[1-4])\b/i,
-      )
-      const requestedQuantity = quantityMatch
-        ? quantityWords[quantityMatch[1].toLowerCase()]
-        : undefined
-      if (previous?.recommendation && requestedQuantity) {
-        const base = previous.recommendation
-        const lineTotal = base.unitPrice * requestedQuantity
-        const eta = base.etaMins
-        const updated: GenieRecommendation = {
-          ...base,
-          quantity: requestedQuantity,
-          lineTotal,
-          confirmationId: nextConfirmationId(),
-          placedOrderId: null,
-          addedToCart: false,
-        }
-        const assistantMessage: GenieMessage = {
-          id: nextMessageId('a'),
-          role: 'assistant',
-          text: `Updated to ${requestedQuantity} ${
-            requestedQuantity > 1 ? 'plates' : 'plate'
-          } of ${base.dishName} at ${base.restaurantName}. Total is ₹${lineTotal}, arriving in about ${eta} minutes. Shall I place the order?`,
-          toolCalls: [
-            {
-              name: 'view_cart',
-              summary: `Quantity set to ${requestedQuantity}`,
-              detail: `dish_id=${base.dishId} · quantity=${requestedQuantity}`,
-              duration: '96ms',
-              done: true,
-            },
-            {
-              name: 'preview_order',
-              summary: `Confirmation ${updated.confirmationId.slice(0, 9)} · ₹${lineTotal}`,
-              detail: `total=₹${lineTotal} · eta=${eta} min`,
-              duration: '141ms',
-              done: true,
-            },
-          ],
-          checks: [
-            { label: 'Veg only', detail: 'vegetarian only', ok: base.vegType === 'veg' },
-            {
-              label: 'Peanut-free',
-              detail: 'no peanuts',
-              ok: !base.allergens.includes('peanut'),
-            },
-            {
-              label: `Under ₹${profile.defaultBudget}`,
-              detail: `₹${lineTotal} total`,
-              ok: lineTotal <= profile.defaultBudget,
-            },
-            { label: `${eta} min ETA`, detail: 'fast delivery', ok: true },
-          ],
-          recommendation: updated,
-        }
-        set((state) => ({
-          messages: [...state.messages, assistantMessage],
-          isThinking: false,
-          pendingPrompt: null,
-        }))
-        return
-      }
-
-      let dishes: CatalogDish[] = []
-      try {
-        dishes = await searchDishes({
-          city: profile.city,
-          open_only: true,
-          exclude_allergen: profile.allergens,
-          sort_by: 'rating',
-          limit: 120,
-        })
-      } catch {
-        dishes = []
-      }
-      const plan = planGenieOrder(
-        prompt,
-        {
-          city: profile.city,
-          diet: profile.diet,
-          allergens: profile.allergens,
-          defaultBudget: profile.defaultBudget,
-        },
-        dishes,
-      )
-      const recommendation: GenieRecommendation | undefined = plan.recommendation
-        ? {
-            dishId: plan.recommendation.dish.id,
-            dishName: plan.recommendation.dish.name,
-            dish: plan.recommendation.dish,
-            restaurantName: plan.recommendation.restaurantName,
-            cuisine: plan.recommendation.dish.restaurant_cuisine,
-            quantity: plan.recommendation.quantity,
-            unitPrice: plan.recommendation.dish.price,
-            lineTotal: plan.recommendation.lineTotal,
-            etaMins: plan.recommendation.dish.eta_mins ?? 28,
-            spiceLevel: plan.recommendation.dish.spice_level,
-            vegType: plan.recommendation.dish.veg_type,
-            allergens: plan.recommendation.dish.allergens,
-            confirmationId: plan.recommendation.confirmationId,
-            placedOrderId: null,
-            addedToCart: false,
-          }
-        : undefined
-
-      const assistantMessage: GenieMessage = {
-        id: nextMessageId('a'),
-        role: 'assistant',
-        text: plan.reply,
-        toolCalls: plan.toolCalls.map((call) => ({ ...call, done: true })),
-        checks: plan.checks,
-        recommendation,
-      }
+    if (!getStoredToken()) {
+      const assistantId = nextMessageId('a')
       set((state) => ({
-        messages: [...state.messages, assistantMessage],
-        isThinking: false,
-        pendingPrompt: null,
+        messages: [
+          ...state.messages,
+          { id: nextMessageId('u'), role: 'user', text: prompt },
+          {
+            id: assistantId,
+            role: 'assistant',
+            text: 'Please sign in first so Genie can access your cart, profile, and orders.',
+            error: 'Authentication required',
+          },
+        ],
       }))
-      })()
-    }, 850)
-  },
-  confirmRecommendation: async (messageId) => {
-    const message = get().messages.find((item) => item.id === messageId)
-    const recommendation = message?.recommendation
-    if (!recommendation || recommendation.placedOrderId) return null
-    if (confirmingMessages.has(messageId)) return null
-    confirmingMessages.add(messageId)
-    const showToast = useUiStore.getState().showToast
-    try {
-      const dish = recommendation.dish
-      const hasToken = Boolean(getStoredToken())
-
-      const cleared = await useCartStore.getState().clearCart()
-      if (!cleared.ok) {
-        showToast(cleared.error ?? 'Could not clear cart')
-        return null
-      }
-      const added = await useCartStore.getState().addDish(dish, recommendation.quantity)
-      if (!added.ok) {
-        showToast(added.error ?? 'Could not add dish to cart')
-        return null
-      }
-
-      let orderId: string
-      if (hasToken) {
-        const previewResult = await useCartStore.getState().previewCheckout()
-        if (!previewResult.ok || !previewResult.preview) {
-          showToast(previewResult.error ?? 'Could not preview order')
-          return null
-        }
-        if (previewResult.preview.requires_high_value_confirm) {
-          showToast('This order exceeds the high-value limit. Confirm it from your cart.')
-          useUiStore.getState().setActivePage('cart')
-          return null
-        }
-        const confirmed = await useCartStore.getState().confirmCheckout()
-        if (!confirmed.ok || !confirmed.order) {
-          showToast(confirmed.error ?? 'Could not place order')
-          return null
-        }
-        orderId = confirmed.order.id
-      } else {
-        const order = useCartStore.getState().placeOrder()
-        if (!order) return null
-        orderId = order.id
-      }
-
-      const shortOrder = orderId.slice(0, 8)
-      set((state) => ({
-        messages: state.messages.map((item) => {
-          if (item.id !== messageId || !item.recommendation) return item
-          return {
-            ...item,
-            toolCalls: [
-              ...(item.toolCalls ?? []),
-              {
-                name: 'place_order',
-                summary: `Confirmed · ${shortOrder}`,
-                detail: `confirmation_id=${item.recommendation.confirmationId} · order_id=${shortOrder}`,
-                duration: '204ms',
-                done: true,
-              },
-            ],
-            recommendation: {
-              ...item.recommendation,
-              placedOrderId: orderId,
-              addedToCart: true,
-            },
-          }
-        }),
-      }))
-      showToast('Order placed — Genie is tracking it')
-      return orderId
-    } finally {
-      confirmingMessages.delete(messageId)
-    }
-  },
-  addRecommendationToCart: async (messageId) => {
-    const message = get().messages.find((item) => item.id === messageId)
-    const recommendation = message?.recommendation
-    if (!recommendation) return
-    const showToast = useUiStore.getState().showToast
-    const dish = recommendation.dish
-    const cart = useCartStore.getState()
-    const hasOtherRestaurant =
-      cart.lines.length > 0 && cart.lines[0].restaurantId !== dish.restaurant_id
-    if (hasOtherRestaurant) {
-      const cleared = await cart.clearCart()
-      if (!cleared.ok) {
-        showToast(cleared.error ?? 'Could not clear cart')
-        return
-      }
-    }
-    const added = await useCartStore.getState().addDish(dish, recommendation.quantity)
-    if (!added.ok) {
-      showToast(added.error ?? 'Could not add dish to cart')
       return
     }
+
+    const userMessage: GenieMessage = { id: nextMessageId('u'), role: 'user', text: prompt }
+    const assistantId = nextMessageId('a')
+    const assistantMessage: GenieMessage = {
+      id: assistantId,
+      role: 'assistant',
+      text: '',
+      toolCalls: [],
+      streaming: true,
+    }
+
     set((state) => ({
-      messages: state.messages.map((item) =>
-        item.id === messageId && item.recommendation
-          ? { ...item, recommendation: { ...item.recommendation, addedToCart: true } }
-          : item,
-      ),
+      messages: [...state.messages, userMessage, assistantMessage],
+      isThinking: true,
     }))
-    showToast(`${dish.name} × ${recommendation.quantity} added to cart`)
+
+    await runStreamTurn(
+      assistantId,
+      {
+        message: prompt,
+        thread_id: get().threadId,
+      },
+      set,
+      get,
+    )
   },
-  resetChat: () => set({ messages: [], isThinking: false, pendingPrompt: null }),
+
+  respondToInterrupt: async (messageId, decision) => {
+    if (get().isThinking) return
+    const threadId = get().threadId
+    if (!threadId) return
+
+    const assistantId = nextMessageId('a')
+    const assistantMessage: GenieMessage = {
+      id: assistantId,
+      role: 'assistant',
+      text: '',
+      toolCalls: [],
+      streaming: true,
+    }
+
+    set((state) => ({
+      messages: [
+        ...state.messages.map((msg) =>
+          msg.id === messageId ? { ...msg, interruptResolved: true } : msg,
+        ),
+        assistantMessage,
+      ],
+      isThinking: true,
+    }))
+
+    await runStreamTurn(
+      assistantId,
+      {
+        thread_id: threadId,
+        decisions: [decision],
+      },
+      set,
+      get,
+    )
+  },
+
+  resetChat: () => {
+    if (activeController) {
+      activeController.abort()
+      activeController = null
+    }
+    set({ messages: [], threadId: null, isThinking: false })
+  },
 }))

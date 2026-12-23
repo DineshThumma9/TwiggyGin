@@ -1,6 +1,8 @@
 import {
   ChevronRight,
   House,
+  LogIn,
+  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   ReceiptText,
@@ -10,6 +12,8 @@ import {
 } from 'lucide-react'
 
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
+import { navigate } from '@/lib/navigation'
+import { useAuthStore } from '@/stores/auth-store'
 import { cartCount, useCartStore } from '@/stores/cart-store'
 import { useProfileStore } from '@/stores/profile-store'
 import { useUiStore, type AppPage } from '@/stores/ui-store'
@@ -39,9 +43,19 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const profileName = useProfileStore((state) => state.name)
   const locality = useProfileStore((state) => state.locality)
   const city = useProfileStore((state) => state.city)
+  const isAuthenticated = useProfileStore((state) => state.isAuthenticated)
+  const signOut = useAuthStore((state) => state.signOut)
 
   const isCollapsed = collapsed && !mobile
   const initial = profileName.trim().charAt(0).toUpperCase() || 'A'
+
+  const handleAuthAction = () => {
+    if (isAuthenticated) {
+      signOut()
+    }
+    if (mobile) setMobileNavOpen(false)
+    navigate('/login')
+  }
 
   const go = (page: AppPage) => {
     setActivePage(page)
@@ -261,6 +275,23 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               </span>
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleAuthAction}
+          title={isCollapsed ? (isAuthenticated ? 'Log out' : 'Sign in') : undefined}
+          aria-label={isAuthenticated ? 'Log out' : 'Sign in'}
+          className={cn(
+            'mt-2 flex items-center rounded-2xl text-xs font-semibold transition',
+            isAuthenticated
+              ? 'text-danger hover:bg-danger-soft'
+              : 'text-pine hover:bg-mist',
+            isCollapsed ? 'mx-auto size-10 justify-center' : 'w-full gap-2.5 px-3 py-2',
+          )}
+        >
+          {isAuthenticated ? <LogOut size={15} /> : <LogIn size={15} />}
+          {!isCollapsed && <span>{isAuthenticated ? 'Log out' : 'Sign in'}</span>}
         </button>
       </div>
     </aside>

@@ -5,22 +5,20 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Clock,
-  Flame,
-  Lock,
-  Plus,
+  Loader2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Terminal,
   X,
+  XCircle,
 } from 'lucide-react'
 
-import { FoodImage } from '@/components/food/FoodImage'
-import { VegMark } from '@/components/food/VegMark'
+import type { ChatInterruptPayload } from '@/api/endpoints/chat'
+import { Markdown } from '@/components/genie/Markdown'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
-import { useGenieStore, type GenieMessage, type GenieRecommendation } from '@/stores/genie-store'
+import { useGenieStore, type GenieMessage } from '@/stores/genie-store'
 import { useProfileStore } from '@/stores/profile-store'
-import { useUiStore } from '@/stores/ui-store'
 import { cn } from '@/lib/utils'
 
 const suggestionPrompts = [
@@ -40,6 +38,7 @@ function parseDuration(duration: string) {
 function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
   const [open, setOpen] = useState(true)
   if (!calls || calls.length === 0) return null
+  const completedCount = calls.filter((call) => call.done).length
   const totalMs = calls.reduce((sum, call) => sum + parseDuration(call.duration), 0)
 
   return (
@@ -56,7 +55,8 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
         </span>
         <span className="flex items-center gap-1.5 text-[10.5px] text-ink-soft/80">
           <span className="font-mono">
-            {calls.length} completed · {totalMs}ms
+            {completedCount}/{calls.length} done
+            {totalMs > 0 ? ` · ${totalMs}ms` : ''}
           </span>
           <ChevronDown
             size={13}
@@ -66,19 +66,25 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
       </button>
       {open && (
         <div className="mt-1 space-y-0.5">
-          {calls.map((call, index) => (
+          {calls.map((call) => (
             <div
-              key={`${call.name}-${index}`}
+              key={call.id}
               className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[11px] transition hover:bg-card/60"
             >
-              <CheckCircle2 size={13} className="shrink-0 text-pine" />
+              {!call.done ? (
+                <Loader2 size={13} className="shrink-0 animate-spin text-pine" />
+              ) : call.ok ? (
+                <CheckCircle2 size={13} className="shrink-0 text-pine" />
+              ) : (
+                <XCircle size={13} className="shrink-0 text-danger" />
+              )}
               <span className="w-[112px] shrink-0 truncate font-mono font-medium text-ink sm:w-[132px]">
                 {call.name}
               </span>
               <span className="min-w-0 flex-1 truncate font-mono text-ink-soft" title={call.detail}>
                 {call.detail}
               </span>
-              <span className="w-10 shrink-0 text-right font-mono text-ink-soft/70">
+              <span className="w-12 shrink-0 text-right font-mono text-ink-soft/70">
                 {call.duration}
               </span>
             </div>
@@ -89,119 +95,88 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
   )
 }
 
-function RecommendationCard({
-  message,
-  recommendation,
+function InterruptCard({
+  messageId,
+  interrupts,
+  resolved,
 }: {
-  message: GenieMessage
-  recommendation: GenieRecommendation
+  messageId: string
+  interrupts: ChatInterruptPayload[]
+  resolved?: boolean
 }) {
-  const confirmRecommendation = useGenieStore((state) => state.confirmRecommendation)
-  const addRecommendationToCart = useGenieStore((state) => state.addRecommendationToCart)
-  const setActivePage = useUiStore((state) => state.setActivePage)
-  const setGenieWindowOpen = useUiStore((state) => state.setGenieWindowOpen)
+  const respondToInterrupt = useGenieStore((state) => state.respondToInterrupt)
+  const isThinking = useGenieStore((state) => state.isThinking)
 
-  const placed = Boolean(recommendation.placedOrderId)
+  const actionRequests = interrupts.flatMap((item) => item.action_requests ?? [])
+  const reviewConfigs = interrupts.flatMap((item) => item.review_configs ?? [])
+  const allowedDecisions = reviewConfigs[0]?.allowed_decisions ?? ['approve', 'reject']
+  const canReject = allowedDecisions.includes('reject')
+
+  if (actionRequests.length === 0 && interrupts.length === 0) return null
 
   return (
-    <div className="mt-3 rounded-[22px] bg-paper p-2.5">
-      <div className="flex items-center gap-3 rounded-[17px] bg-card p-2.5 shadow-soft">
-        <FoodImage
-          dish={{ id: recommendation.dishId, name: recommendation.dishName }}
-          cuisine={recommendation.cuisine}
-          className="size-16 shrink-0 rounded-[14px] object-cover"
-        />
+    <div className="mt-3 rounded-[22px] bg-amber-soft/70 p-3.5">
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-warn">
+          <ShieldAlert size={14} />
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {recommendation.vegType === 'veg' && (
-              <span className="shrink-0">
-                <VegMark />
-              </span>
-            )}
-            <p className="line-clamp-2 text-sm leading-snug font-semibold text-ink">
-              {recommendation.dishName}
+          <p className="text-xs font-semibold text-ink">
+            Confirmation required
+          </p>
+          {actionRequests.length > 0 ? (
+            <div className="mt-1.5 space-y-1.5">
+              {actionRequests.map((req, index) => (
+                <div
+                  key={`${req.name ?? 'action'}-${index}`}
+                  className="rounded-xl bg-card/85 px-3 py-2 text-xs text-ink-soft"
+                >
+                  <p className="font-mono font-semibold text-ink">{req.name ?? 'action'}</p>
+                  {req.description && <p className="mt-0.5 leading-relaxed">{req.description}</p>}
+                  {req.args && Object.keys(req.args).length > 0 && (
+                    <p className="mt-1 break-all font-mono text-[11px] text-ink-soft/85">
+                      {JSON.stringify(req.args)}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-1 text-xs text-ink-soft">
+              Genie is waiting for your approval to continue.
             </p>
-          </div>
-          <p className="mt-0.5 truncate text-xs text-ink-soft">
-            {recommendation.restaurantName} · {recommendation.cuisine}
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium text-ink-soft">
-            <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5">
-              <Flame size={10} className="text-amber" />
-              Spice {recommendation.spiceLevel}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5">
-              <Clock size={10} className="text-pine" />
-              {recommendation.etaMins} min
-            </span>
-            <span className="rounded-full bg-paper px-2 py-0.5">
-              Qty {recommendation.quantity}
-            </span>
-          </div>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="font-display text-[19px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
-            ₹{recommendation.lineTotal}
-          </p>
-          <p className="mt-1 text-[10px] text-ink-soft">₹{recommendation.unitPrice} each</p>
+          )}
+          {resolved ? (
+            <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-pine">
+              <CheckCircle2 size={13} />
+              Response sent
+            </p>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isThinking}
+                onClick={() => respondToInterrupt(messageId, { type: 'approve' })}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-60"
+              >
+                <Check size={13} strokeWidth={2.5} />
+                Approve
+              </button>
+              {canReject && (
+                <button
+                  type="button"
+                  disabled={isThinking}
+                  onClick={() => respondToInterrupt(messageId, { type: 'reject' })}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-danger shadow-soft transition hover:bg-danger-soft disabled:opacity-60"
+                >
+                  <X size={13} strokeWidth={2.5} />
+                  Reject
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
-
-      {placed && recommendation.placedOrderId ? (
-        <div className="mt-2.5 flex items-center justify-between gap-3 rounded-[17px] bg-mist px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pine text-paper">
-              <CheckCircle2 size={16} />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-pine">Order placed</p>
-              <p className="truncate font-mono text-[10.5px] text-ink-soft">
-                #{recommendation.placedOrderId.slice(0, 8)} · {recommendation.restaurantName}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setActivePage('orders')
-              setGenieWindowOpen(false)
-            }}
-            className="inline-flex h-9 shrink-0 items-center rounded-full bg-pine px-3.5 text-xs font-semibold text-paper transition hover:bg-pine-soft"
-          >
-            Track order
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => confirmRecommendation(message.id)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft"
-            >
-              <Check size={14} strokeWidth={2.5} />
-              Place order · ₹{recommendation.lineTotal}
-            </button>
-            <button
-              type="button"
-              onClick={() => addRecommendationToCart(message.id)}
-              disabled={recommendation.addedToCart}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist disabled:cursor-default disabled:bg-mist"
-            >
-              {recommendation.addedToCart ? <Check size={14} /> : <Plus size={14} />}
-              {recommendation.addedToCart ? 'In cart' : 'Add to cart'}
-            </button>
-          </div>
-          <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10.5px] text-ink-soft/85">
-            <span className="inline-flex items-center gap-1">
-              <Lock size={10} />
-              Confirmation held for 5 min
-            </span>
-            <span className="text-ink-soft/50">·</span>
-            <span className="font-mono">{recommendation.confirmationId}</span>
-          </p>
-        </>
-      )}
     </div>
   )
 }
@@ -272,7 +247,7 @@ function EmptyState({ floating }: { floating: boolean }) {
             key={prompt}
             type="button"
             disabled={isThinking}
-            onClick={() => sendPrompt(prompt)}
+            onClick={() => void sendPrompt(prompt)}
             className="group flex items-start gap-2.5 rounded-2xl bg-paper px-3.5 py-3 text-left text-xs leading-relaxed font-medium text-ink-soft shadow-soft transition duration-200 hover:-translate-y-0.5 hover:bg-mist hover:text-pine hover:shadow-card disabled:opacity-60"
           >
             <Sparkles size={14} className="mt-0.5 shrink-0 text-amber" />
@@ -307,7 +282,7 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
     event.preventDefault()
     const text = input.trim()
     if (!text || isThinking) return
-    sendPrompt(text)
+    void sendPrompt(text)
     setInput('')
   }
 
@@ -346,69 +321,38 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
                       <span className="font-display text-sm font-bold tracking-[-0.01em] text-ink">
                         Genie
                       </span>
-                      <span className="text-[11px] text-ink-soft/70">just now</span>
+                      <span className="text-[11px] text-ink-soft/70">
+                        {message.streaming ? 'streaming…' : 'just now'}
+                      </span>
                     </div>
-                    <p className="mt-1 text-sm leading-7 text-ink-soft">{message.text}</p>
+
+                    {message.text.trim() ? (
+                      <div className="mt-1">
+                        <Markdown>{message.text}</Markdown>
+                      </div>
+                    ) : message.streaming && (!message.toolCalls || message.toolCalls.length === 0) ? (
+                      <div className="mt-1.5 inline-flex items-center gap-2 rounded-2xl rounded-tl-md bg-paper px-3.5 py-2.5 text-xs text-ink-soft">
+                        <span className="flex items-center gap-1">
+                          <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:0ms]" />
+                          <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:120ms]" />
+                          <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:240ms]" />
+                        </span>
+                        Checking menus, allergens and ETA…
+                      </div>
+                    ) : null}
 
                     <ToolCallsCard calls={message.toolCalls} />
 
-                    {message.checks && message.checks.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {message.checks.map((check) => (
-                          <span
-                            key={check.label}
-                            title={check.detail}
-                            className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold',
-                              check.ok
-                                ? 'bg-mist text-pine'
-                                : 'bg-warn-soft text-warn',
-                            )}
-                          >
-                            {check.ok ? (
-                              <Check size={11} strokeWidth={2.8} />
-                            ) : (
-                              <X size={11} strokeWidth={2.8} />
-                            )}
-                            {check.label}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {message.recommendation && (
-                      <RecommendationCard
-                        message={message}
-                        recommendation={message.recommendation}
+                    {message.interrupts && message.interrupts.length > 0 && (
+                      <InterruptCard
+                        messageId={message.id}
+                        interrupts={message.interrupts}
+                        resolved={message.interruptResolved}
                       />
                     )}
                   </div>
                 </div>
               ),
-            )}
-
-            {isThinking && (
-              <div className="msg-in flex gap-3">
-                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-mist">
-                  <RobotAvatar size={22} />
-                </span>
-                <div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-display text-sm font-bold tracking-[-0.01em] text-ink">
-                      Genie
-                    </span>
-                    <span className="text-[11px] text-ink-soft/70">thinking</span>
-                  </div>
-                  <div className="mt-1.5 inline-flex items-center gap-2 rounded-2xl rounded-tl-md bg-paper px-3.5 py-2.5 text-xs text-ink-soft">
-                    <span className="flex items-center gap-1">
-                      <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:0ms]" />
-                      <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:120ms]" />
-                      <span className="size-1.5 animate-bounce rounded-full bg-pine [animation-delay:240ms]" />
-                    </span>
-                    Checking menus, allergens and ETA…
-                  </div>
-                </div>
-              </div>
             )}
           </div>
         )}

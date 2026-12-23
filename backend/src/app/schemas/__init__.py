@@ -8,6 +8,7 @@ from app.schemas.auth import (
     UserRead,
 )
 from app.schemas.catalog import CatalogDishRead, DishRead, MenuResponse, RestaurantRead
+from app.schemas.chat import ChatDecision, ChatStreamRequest
 from app.schemas.commerce import (
     CartItemAdd,
     CartItemRead,
@@ -25,6 +26,8 @@ __all__ = [
     "CartItemUpdate",
     "CartRead",
     "CatalogDishRead",
+    "ChatDecision",
+    "ChatStreamRequest",
     "DishRead",
     "EvalTokenRequest",
     "EvalTokenResponse",

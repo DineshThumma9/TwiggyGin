@@ -18,7 +18,7 @@ from app.exceptions import (
 )
 from app.logging_config import configure_logging
 from app.mcp import mcp_app
-from app.routers import auth_router, cart_router, catalog_router, orders_router
+from app.routers import auth_router, cart_router, catalog_router, chat_router, orders_router
 from app.security import decode_access_token
 
 configure_logging()
@@ -144,4 +144,5 @@ app.include_router(auth_router)
 app.include_router(catalog_router)
 app.include_router(cart_router)
 app.include_router(orders_router)
+app.include_router(chat_router)
 app.mount("/mcp", mcp_app)
