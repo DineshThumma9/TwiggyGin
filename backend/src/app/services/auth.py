@@ -90,6 +90,7 @@ async def create_eval_user(session: AsyncSession, payload: EvalTokenRequest) -> 
     return user, create_access_token(user.id)
 
 
+
 async def update_user_profile(
     session: AsyncSession,
     user: User,

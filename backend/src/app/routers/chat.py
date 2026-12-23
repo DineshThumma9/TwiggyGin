@@ -5,11 +5,11 @@ from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.agent.agent import stream_agent_events
+from app.agent import stream_agent_events
 from app.deps import get_current_user
 from app.exceptions import BadRequestError, UnauthorizedError
 from app.models import User
@@ -27,6 +27,7 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
 
 @router.post("/stream")
 async def stream_chat(
+    request: Request,
     payload: ChatStreamRequest,
     user: User = Depends(get_current_user),
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
@@ -42,6 +43,7 @@ async def stream_chat(
     public_thread_id = (payload.thread_id or "").strip() or uuid4().hex
     scoped_thread_id = f"user-{user.id}:{public_thread_id}"
     token = credentials.credentials
+    checkpointer = getattr(request.app.state, "checkpointer", None)
     decisions = (
         [decision.model_dump(exclude_none=True) for decision in payload.decisions]
         if payload.decisions
@@ -56,6 +58,8 @@ async def stream_chat(
                 public_thread_id=public_thread_id,
                 message=payload.message.strip() if has_message and payload.message else None,
                 decisions=decisions,
+                checkpointer=checkpointer,
+                user=user,
             ):
                 yield _format_sse(event, data)
         except asyncio.CancelledError:

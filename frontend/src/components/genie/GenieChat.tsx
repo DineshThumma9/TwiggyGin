@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Loader2,
+  Pencil,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -14,7 +15,7 @@ import {
   XCircle,
 } from 'lucide-react'
 
-import type { ChatInterruptPayload } from '@/api/endpoints/chat'
+import type { ChatDecision, ChatInterruptPayload } from '@/api/endpoints/chat'
 import { Markdown } from '@/components/genie/Markdown'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import { useGenieStore, type GenieMessage } from '@/stores/genie-store'
@@ -95,6 +96,20 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
   )
 }
 
+type AllowedDecision = 'approve' | 'reject' | 'edit'
+
+function getAllowedDecisions(
+  reviewConfigs: ChatInterruptPayload['review_configs'],
+  actionName: string | undefined,
+  index: number,
+): AllowedDecision[] {
+  const configs = reviewConfigs ?? []
+  const matched =
+    (actionName ? configs.find((cfg) => cfg.action_name === actionName) : undefined) ??
+    configs[index]
+  return matched?.allowed_decisions ?? ['approve', 'reject']
+}
+
 function InterruptCard({
   messageId,
   interrupts,
@@ -109,72 +124,286 @@ function InterruptCard({
 
   const actionRequests = interrupts.flatMap((item) => item.action_requests ?? [])
   const reviewConfigs = interrupts.flatMap((item) => item.review_configs ?? [])
-  const allowedDecisions = reviewConfigs[0]?.allowed_decisions ?? ['approve', 'reject']
-  const canReject = allowedDecisions.includes('reject')
+
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editedArgs, setEditedArgs] = useState<Record<string, unknown>>({})
+  const [rejectingIndex, setRejectingIndex] = useState<number | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [stagedDecisions, setStagedDecisions] = useState<Record<number, ChatDecision>>({})
 
   if (actionRequests.length === 0 && interrupts.length === 0) return null
 
+  const isMulti = actionRequests.length > 1
+
+  const submitSingleOrStage = (index: number, decision: ChatDecision) => {
+    if (!isMulti) {
+      void respondToInterrupt(messageId, [decision])
+      return
+    }
+    setStagedDecisions((prev) => ({ ...prev, [index]: decision }))
+    setEditingIndex(null)
+    setRejectingIndex(null)
+  }
+
+  const allStaged =
+    isMulti && actionRequests.every((_, index) => Boolean(stagedDecisions[index]))
+
+  const startEdit = (index: number, args: Record<string, unknown> | undefined) => {
+    setRejectingIndex(null)
+    setEditingIndex(index)
+    setEditedArgs({ ...(args ?? {}) })
+  }
+
+  const startReject = (index: number) => {
+    setEditingIndex(null)
+    setRejectingIndex(index)
+    setRejectReason('')
+  }
+
   return (
-    <div className="mt-3 rounded-[22px] bg-amber-soft/70 p-3.5">
+    <div className="mt-3 rounded-xl border border-warn-border bg-warn-soft/50 p-3.5">
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-warn">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-card text-warn">
           <ShieldAlert size={14} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-ink">
-            Confirmation required
-          </p>
+          <p className="text-xs font-medium text-ink">Confirmation required</p>
+
           {actionRequests.length > 0 ? (
-            <div className="mt-1.5 space-y-1.5">
-              {actionRequests.map((req, index) => (
-                <div
-                  key={`${req.name ?? 'action'}-${index}`}
-                  className="rounded-xl bg-card/85 px-3 py-2 text-xs text-ink-soft"
-                >
-                  <p className="font-mono font-semibold text-ink">{req.name ?? 'action'}</p>
-                  {req.description && <p className="mt-0.5 leading-relaxed">{req.description}</p>}
-                  {req.args && Object.keys(req.args).length > 0 && (
-                    <p className="mt-1 break-all font-mono text-[11px] text-ink-soft/85">
-                      {JSON.stringify(req.args)}
-                    </p>
-                  )}
-                </div>
-              ))}
+            <div className="mt-2 space-y-2">
+              {actionRequests.map((req, index) => {
+                const allowed = getAllowedDecisions(reviewConfigs, req.name, index)
+                const canApprove = allowed.includes('approve')
+                const canEdit = allowed.includes('edit')
+                const canReject = allowed.includes('reject')
+                const isEditing = editingIndex === index
+                const isRejecting = rejectingIndex === index
+                const staged = stagedDecisions[index]
+
+                return (
+                  <div
+                    key={`${req.name ?? 'action'}-${index}`}
+                    className="rounded-lg border border-line bg-card p-3 text-xs text-ink-soft"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono font-medium text-ink">{req.name ?? 'action'}</p>
+                      <span className="text-[10.5px] text-ink-soft">
+                        Allowed: {allowed.join(', ')}
+                      </span>
+                    </div>
+
+                    {req.description && (
+                      <p className="mt-1 leading-relaxed">{req.description}</p>
+                    )}
+
+                    {req.args && Object.keys(req.args).length > 0 && !isEditing && (
+                      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-paper px-2.5 py-2 font-mono text-[11px]">
+                        {Object.entries(req.args).map(([key, value]) => (
+                          <div key={key} className="contents">
+                            <dt className="text-ink-soft">{key}</dt>
+                            <dd className="break-all text-ink">
+                              {typeof value === 'string' ? value : JSON.stringify(value)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+
+                    {!resolved && isEditing && (
+                      <div className="mt-2.5 space-y-2 rounded-md border border-line bg-paper p-2.5">
+                        {Object.keys(editedArgs).length === 0 ? (
+                          <p className="text-[11px] text-ink-soft">No arguments to edit.</p>
+                        ) : (
+                          Object.entries(editedArgs).map(([key, value]) => (
+                            <label key={key} className="block space-y-1">
+                              <span className="font-mono text-[11px] text-ink-soft">{key}</span>
+                              {typeof value === 'boolean' ? (
+                                <span className="flex items-center gap-2 text-xs text-ink">
+                                  <input
+                                    type="checkbox"
+                                    checked={value}
+                                    onChange={(event) =>
+                                      setEditedArgs((prev) => ({
+                                        ...prev,
+                                        [key]: event.target.checked,
+                                      }))
+                                    }
+                                    className="accent-pine"
+                                  />
+                                  {value ? 'true' : 'false'}
+                                </span>
+                              ) : typeof value === 'number' ? (
+                                <input
+                                  type="number"
+                                  value={value}
+                                  onChange={(event) =>
+                                    setEditedArgs((prev) => ({
+                                      ...prev,
+                                      [key]: Number(event.target.value),
+                                    }))
+                                  }
+                                  className="h-8 w-full rounded-md border border-line bg-card px-2 font-mono text-xs text-ink outline-none focus:border-pine"
+                                />
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={
+                                    typeof value === 'string' ? value : JSON.stringify(value)
+                                  }
+                                  onChange={(event) =>
+                                    setEditedArgs((prev) => ({
+                                      ...prev,
+                                      [key]: event.target.value,
+                                    }))
+                                  }
+                                  className="h-8 w-full rounded-md border border-line bg-card px-2 font-mono text-xs text-ink outline-none focus:border-pine"
+                                />
+                              )}
+                            </label>
+                          ))
+                        )}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={isThinking}
+                            onClick={() =>
+                              submitSingleOrStage(index, {
+                                type: 'edit',
+                                edited_action: {
+                                  name: req.name ?? '',
+                                  args: editedArgs,
+                                },
+                              })
+                            }
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine px-3 text-xs font-medium text-paper hover:bg-pine-soft disabled:opacity-60"
+                          >
+                            <Check size={12} />
+                            {isMulti ? 'Save edit' : 'Submit edit'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingIndex(null)}
+                            className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink-soft hover:text-ink"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!resolved && isRejecting && (
+                      <div className="mt-2.5 space-y-2 rounded-md border border-line bg-paper p-2.5">
+                        <input
+                          type="text"
+                          value={rejectReason}
+                          onChange={(event) => setRejectReason(event.target.value)}
+                          placeholder="Optional reason for rejecting"
+                          className="h-8 w-full rounded-md border border-line bg-card px-2.5 text-xs text-ink outline-none placeholder:text-ink-soft/60 focus:border-pine"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={isThinking}
+                            onClick={() => {
+                              const trimmed = rejectReason.trim()
+                              submitSingleOrStage(
+                                index,
+                                trimmed
+                                  ? { type: 'reject', message: trimmed }
+                                  : { type: 'reject' },
+                              )
+                            }}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-danger-border bg-danger-soft px-3 text-xs font-medium text-danger hover:bg-danger/10 disabled:opacity-60"
+                          >
+                            <X size={12} />
+                            {isMulti ? 'Save reject' : 'Confirm reject'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejectingIndex(null)}
+                            className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink-soft hover:text-ink"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!resolved && !isEditing && !isRejecting && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        {canApprove && (
+                          <button
+                            type="button"
+                            disabled={isThinking}
+                            onClick={() => submitSingleOrStage(index, { type: 'approve' })}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine px-3 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-60"
+                          >
+                            <Check size={12} />
+                            Approve
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            disabled={isThinking}
+                            onClick={() => startEdit(index, req.args)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
+                          >
+                            <Pencil size={12} />
+                            Edit
+                          </button>
+                        )}
+                        {canReject && (
+                          <button
+                            type="button"
+                            disabled={isThinking}
+                            onClick={() => startReject(index)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-danger-border bg-card px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-60"
+                          >
+                            <X size={12} />
+                            Reject
+                          </button>
+                        )}
+                        {staged && (
+                          <span className="ml-auto font-mono text-[10.5px] font-medium text-pine">
+                            Selected: {staged.type}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           ) : (
             <p className="mt-1 text-xs text-ink-soft">
               Genie is waiting for your approval to continue.
             </p>
           )}
+
           {resolved ? (
-            <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-pine">
+            <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-pine">
               <CheckCircle2 size={13} />
               Response sent
             </p>
-          ) : (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+          ) : isMulti ? (
+            <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
-                disabled={isThinking}
-                onClick={() => respondToInterrupt(messageId, { type: 'approve' })}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-60"
+                disabled={isThinking || !allStaged}
+                onClick={() =>
+                  void respondToInterrupt(
+                    messageId,
+                    actionRequests.map((_, index) => stagedDecisions[index]),
+                  )
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-50"
               >
-                <Check size={13} strokeWidth={2.5} />
-                Approve
+                <Check size={12} />
+                Send responses ({Object.keys(stagedDecisions).length}/{actionRequests.length})
               </button>
-              {canReject && (
-                <button
-                  type="button"
-                  disabled={isThinking}
-                  onClick={() => respondToInterrupt(messageId, { type: 'reject' })}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-danger shadow-soft transition hover:bg-danger-soft disabled:opacity-60"
-                >
-                  <X size={13} strokeWidth={2.5} />
-                  Reject
-                </button>
-              )}
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

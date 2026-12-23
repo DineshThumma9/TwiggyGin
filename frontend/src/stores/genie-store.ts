@@ -39,7 +39,7 @@ interface GenieState {
   sendPrompt: (prompt: string) => Promise<void>
   respondToInterrupt: (
     messageId: string,
-    decision: ChatDecision,
+    decisions: ChatDecision[],
   ) => Promise<void>
   resetChat: () => void
 }
@@ -255,10 +255,10 @@ export const useGenieStore = create<GenieState>()((set, get) => ({
     )
   },
 
-  respondToInterrupt: async (messageId, decision) => {
+  respondToInterrupt: async (messageId, decisions) => {
     if (get().isThinking) return
     const threadId = get().threadId
-    if (!threadId) return
+    if (!threadId || decisions.length === 0) return
 
     const assistantId = nextMessageId('a')
     const assistantMessage: GenieMessage = {
@@ -283,7 +283,7 @@ export const useGenieStore = create<GenieState>()((set, get) => ({
       assistantId,
       {
         thread_id: threadId,
-        decisions: [decision],
+        decisions,
       },
       set,
       get,

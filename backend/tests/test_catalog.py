@@ -1,0 +1,178 @@
+import httpx
+import pytest
+
+from app.db import get_session
+from app.main import app
+from app.models import VegType
+from tests.factories import make_dish, make_restaurant, persist
+
+
+@pytest.fixture
+def wired_app(db_factory):
+    async def override_get_session():
+        async with db_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_get_session
+    try:
+        yield app
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def _seed_catalog(session):
+    r_open = await persist(
+        session,
+        make_restaurant(
+            id="R001",
+            name="Spice Garden",
+            city="Bengaluru",
+            cuisine="South Indian",
+            rating=4.7,
+            is_open=True,
+        ),
+    )
+    r_north = await persist(
+        session,
+        make_restaurant(
+            id="R002",
+            name="Punjab Rasoi",
+            city="Bengaluru",
+            cuisine="North Indian",
+            rating=4.2,
+            is_open=True,
+        ),
+    )
+    r_closed = await persist(
+        session,
+        make_restaurant(
+            id="R003",
+            name="Midnight Kitchen",
+            city="Bengaluru",
+            cuisine="North Indian",
+            rating=4.9,
+            is_open=False,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D001",
+            restaurant_id=r_open.id,
+            name="Masala Dosa",
+            veg_type=VegType.VEG,
+            jain_friendly=True,
+            allergens=[],
+            price=180,
+            rating=4.8,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D002",
+            restaurant_id=r_open.id,
+            name="Peanut Chutney Idli",
+            veg_type=VegType.VEG,
+            jain_friendly=False,
+            allergens=["peanut"],
+            price=120,
+            rating=4.5,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D003",
+            restaurant_id=r_north.id,
+            name="Butter Chicken",
+            veg_type=VegType.NONVEG,
+            jain_friendly=False,
+            allergens=["dairy"],
+            price=380,
+            rating=4.4,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D004",
+            restaurant_id=r_closed.id,
+            name="Late Night Biryani",
+            veg_type=VegType.NONVEG,
+            jain_friendly=False,
+            allergens=[],
+            price=250,
+            rating=4.9,
+        ),
+    )
+
+
+async def test_restaurants_search_and_filters(wired_app, session):
+    await _seed_catalog(session)
+    transport = httpx.ASGITransport(app=wired_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        by_name = await client.get("/api/restaurants", params={"city": "Bengaluru", "q": "spice", "open_only": True})
+        assert by_name.status_code == 200
+        assert [r["id"] for r in by_name.json()] == ["R001"]
+
+        by_cuisine = await client.get("/api/restaurants", params={"city": "Bengaluru", "q": "north", "open_only": True})
+        assert [r["id"] for r in by_cuisine.json()] == ["R002"]
+
+        jain_only = await client.get("/api/restaurants", params={"city": "Bengaluru", "diet": "jain", "open_only": True})
+        assert [r["id"] for r in jain_only.json()] == ["R001"]
+
+        under_200 = await client.get("/api/restaurants", params={"city": "Bengaluru", "max_price": 200, "open_only": True})
+        assert [r["id"] for r in under_200.json()] == ["R001"]
+
+        top_rated = await client.get("/api/restaurants", params={"city": "Bengaluru", "min_rating": 4.5, "open_only": True})
+        assert [r["id"] for r in top_rated.json()] == ["R001"]
+
+
+async def test_restaurant_detail_and_menu_endpoints(wired_app, session):
+    await _seed_catalog(session)
+    transport = httpx.ASGITransport(app=wired_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        missing = await client.get("/api/restaurants/NOPE")
+        assert missing.status_code == 404
+
+        missing_menu = await client.get("/api/restaurants/NOPE/menu")
+        assert missing_menu.status_code == 404
+
+        closed_detail = await client.get("/api/restaurants/R003")
+        assert closed_detail.status_code == 200
+        assert closed_detail.json()["is_open"] is False
+
+        menu = await client.get("/api/restaurants/R001/menu", params={"jain_only": True})
+        assert menu.status_code == 200
+        payload = menu.json()
+        assert payload["restaurant"]["id"] == "R001"
+        assert [d["id"] for d in payload["dishes"]] == ["D001"]
+
+        peanut_free = await client.get(
+            "/api/restaurants/R001/menu",
+            params={"exclude_allergen": ["peanut"]},
+        )
+        assert [d["id"] for d in peanut_free.json()["dishes"]] == ["D001"]
+
+
+async def test_dishes_search_matches_dish_restaurant_and_cuisine(wired_app, session):
+    await _seed_catalog(session)
+    transport = httpx.ASGITransport(app=wired_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        by_dish = await client.get("/api/dishes", params={"city": "Bengaluru", "q": "dosa"})
+        assert by_dish.status_code == 200
+        assert [d["id"] for d in by_dish.json()] == ["D001"]
+
+        by_restaurant = await client.get("/api/dishes", params={"city": "Bengaluru", "q": "punjab"})
+        assert [d["id"] for d in by_restaurant.json()] == ["D003"]
+
+        by_cuisine = await client.get(
+            "/api/dishes",
+            params={"city": "Bengaluru", "q": "south indian", "exclude_allergen": ["peanut"]},
+        )
+        assert [d["id"] for d in by_cuisine.json()] == ["D001"]
+
+        # Closed restaurant dishes are excluded by default (open_only=True)
+        biryani = await client.get("/api/dishes", params={"city": "Bengaluru", "q": "biryani"})
+        assert biryani.json() == []

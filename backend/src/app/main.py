@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agent import agent_lifespan
 from app.config import settings
 from app.db import engine, init_db
 from app.exceptions import (
@@ -27,13 +28,15 @@ logger = logging.getLogger("app.http")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    logger.info("Starting Twiggy Commerce API + MCP server")
+    logger.info("Starting Twiggy Commerce API + MCP server + Genie agent")
     await init_db()
-    async with mcp_app.lifespan(app):
+    async with mcp_app.lifespan(app), agent_lifespan() as checkpointer:
+        app.state.checkpointer = checkpointer
         try:
             yield
         finally:
-            logger.info("Shutting down Twiggy Commerce API + MCP server")
+            app.state.checkpointer = None
+            logger.info("Shutting down Twiggy Commerce API + MCP server + Genie agent")
             await engine.dispose()
 
 

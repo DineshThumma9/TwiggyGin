@@ -1,0 +1,242 @@
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langgraph.types import Command
+
+from app.agent import agent as agent_module
+from app.agent import models as models_module
+from app.config import settings
+from app.models import DietType, User
+
+
+def test_get_prompt_injects_user_context():
+    user = User(
+        email="alex@example.com",
+        password_hash="x",
+        city="Hyderabad",
+        address="Banjara Hills",
+        lat=17.4,
+        lng=78.4,
+        diet=DietType.JAIN,
+        allergens=["peanut", "dairy"],
+        default_budget=400,
+    )
+    prompt = agent_module._get_prompt(user)
+    assert "Hyderabad" in prompt
+    assert "Banjara Hills" in prompt
+    assert "jain" in prompt
+    assert "peanut, dairy" in prompt
+    assert "₹400" in prompt
+    assert "do NOT ask" in prompt
+
+    assert "Current user profile" not in agent_module._get_prompt(None)
+
+
+def test_extract_text_handles_strings_and_content_blocks():
+    assert agent_module._extract_text("hello") == "hello"
+    assert (
+        agent_module._extract_text(
+            [
+                {"type": "text", "text": "Hello "},
+                {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}},
+                "world",
+            ]
+        )
+        == "Hello world"
+    )
+    assert agent_module._extract_text(123) == ""
+
+
+def test_serialize_interrupts_handles_dict_and_scalar_values():
+    raw = (
+        SimpleNamespace(value={"action_requests": [{"name": "place_order", "args": {}}]}),
+        SimpleNamespace(value="confirm"),
+        {"action_requests": []},
+    )
+    serialized = agent_module._serialize_interrupts(raw)
+    assert serialized == [
+        {"action_requests": [{"name": "place_order", "args": {}}]},
+        {"value": "confirm"},
+        {"action_requests": []},
+    ]
+
+
+def test_summarize_tool_detail_normalizes_and_truncates():
+    assert agent_module._summarize_tool_detail("  a \n b\tc  ") == "a b c"
+    long_text = "x" * 50
+    summarized = agent_module._summarize_tool_detail(long_text, max_len=10)
+    assert len(summarized) == 10
+    assert summarized.endswith("…")
+
+
+def test_normalize_tool_messages_fixes_empty_mcp_tool_content():
+    msgs = [
+        HumanMessage(content="find biryani"),
+        ToolMessage(content="already string", name="get_menu", tool_call_id="c1"),
+        ToolMessage(content=[], name="search_restaurants", tool_call_id="c2"),
+        ToolMessage(
+            content=[],
+            name="search_restaurants",
+            tool_call_id="c3",
+            artifact={"structured_content": {"result": []}},
+        ),
+        ToolMessage(
+            content=[{"type": "text", "text": "Part 1"}, {"type": "text", "text": " Part 2"}],
+            name="view_cart",
+            tool_call_id="c4",
+        ),
+    ]
+    result = agent_module._normalize_tool_messages(msgs)
+
+    assert result[0] is msgs[0]
+    assert result[1] is msgs[1]
+    assert result[2].content == "[]"
+    assert result[3].content == '{"result": []}'
+    assert result[4].content == "Part 1 Part 2"
+
+
+def test_resolve_model_precedence_and_unknown_provider(monkeypatch):
+    monkeypatch.setattr(settings, "groq_model", "groq-default")
+    monkeypatch.setattr(settings, "llm_model", "global-default")
+
+    assert models_module._resolve_model("groq", "custom-override") == "custom-override"
+    assert models_module._resolve_model("groq", None) == "groq-default"
+    assert models_module._resolve_model("unknown_provider", None) == "global-default"
+
+    with pytest.raises(ValueError, match="not available"):
+        models_module._get_model(override_provider="does_not_exist")
+
+
+async def test_stream_agent_events_emits_tokens_tools_and_interrupt(monkeypatch):
+    captured: dict = {}
+
+    class FakeAgent:
+        async def astream(self, agent_input, config, stream_mode):
+            captured["input"] = agent_input
+            captured["config"] = config
+            captured["stream_mode"] = stream_mode
+
+            # Ignored non-AI chunk
+            yield ("messages", (HumanMessage(content="ignore me"), {}))
+            # Streaming AI text chunk (block-list format)
+            yield ("messages", (AIMessageChunk(content=[{"type": "text", "text": "Hi "}]), {}))
+            yield ("messages", (AIMessageChunk(content="there"), {}))
+            # Tool start + error tool end
+            yield (
+                "updates",
+                {
+                    "model": {
+                        "messages": [
+                            AIMessage(
+                                content="",
+                                tool_calls=[
+                                    {"id": "tc-1", "name": "add_to_cart", "args": {"dish_id": "D1"}}
+                                ],
+                            )
+                        ]
+                    }
+                },
+            )
+            yield (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="[allergen_conflict] contains peanut",
+                                name="add_to_cart",
+                                tool_call_id="tc-1",
+                                status="error",
+                            )
+                        ]
+                    }
+                },
+            )
+            # Interrupt payload
+            yield (
+                "updates",
+                {
+                    "__interrupt__": (
+                        SimpleNamespace(
+                            value={"action_requests": [{"name": "place_order", "args": {}}]}
+                        ),
+                    )
+                },
+            )
+
+    @asynccontextmanager
+    async def fake_compiled_agent(token: str, checkpointer=None, user=None):
+        captured["token"] = token
+        captured["checkpointer"] = checkpointer
+        captured["user"] = user
+        yield FakeAgent()
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    sentinel_checkpointer = object()
+
+    events = [
+        event
+        async for event in agent_module.stream_agent_events(
+            token="tok-1",
+            scoped_thread_id="user-1:t-1",
+            public_thread_id="t-1",
+            message="Order paneer",
+            checkpointer=sentinel_checkpointer,
+        )
+    ]
+
+    assert captured["token"] == "tok-1"
+    assert captured["checkpointer"] is sentinel_checkpointer
+    assert captured["config"] == {"configurable": {"thread_id": "user-1:t-1"}}
+    assert captured["input"] == {"messages": [{"role": "user", "content": "Order paneer"}]}
+    assert captured["stream_mode"] == ["messages", "updates"]
+
+    assert [name for name, _ in events] == [
+        "meta",
+        "token",
+        "token",
+        "tool_start",
+        "tool_end",
+        "interrupt",
+        "done",
+    ]
+    assert events[1][1] == {"text": "Hi "}
+    assert events[2][1] == {"text": "there"}
+    assert events[4][1]["ok"] is False
+    assert isinstance(events[4][1]["duration_ms"], int)
+    assert events[5][1]["interrupts"] == [
+        {"action_requests": [{"name": "place_order", "args": {}}]}
+    ]
+
+
+async def test_stream_agent_events_resumes_with_command_for_decisions(monkeypatch):
+    captured: dict = {}
+
+    class FakeAgent:
+        async def astream(self, agent_input, config, stream_mode):
+            captured["input"] = agent_input
+            yield ("messages", (AIMessageChunk(content="Order placed."), {}))
+
+    @asynccontextmanager
+    async def fake_compiled_agent(_token: str, checkpointer=None, user=None):
+        captured["checkpointer"] = checkpointer
+        captured["user"] = user
+        yield FakeAgent()
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+
+    events = [
+        event
+        async for event in agent_module.stream_agent_events(
+            token="tok-2",
+            scoped_thread_id="user-2:t-2",
+            public_thread_id="t-2",
+            decisions=[{"type": "approve"}],
+        )
+    ]
+
+    assert isinstance(captured["input"], Command)
+    assert captured["input"].resume == {"decisions": [{"type": "approve"}]}
+    assert [name for name, _ in events] == ["meta", "token", "done"]
