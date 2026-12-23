@@ -24,6 +24,51 @@ from app.models import User
 from app.security import decode_access_token
 from app.services.auth import get_user_by_id
 
+
+from dataclasses import dataclass
+from langchain.tools import ToolRuntime, tool
+from langgraph.store.postgres.aio import AsyncPostgresStore
+
+
+@dataclass
+class AgentContext:
+    user_id: str
+
+
+def _memory_namespaces(user_id: str) -> tuple[str, str, str]:
+    return ("users", user_id, "preferences")
+
+
+@tool
+async def remember_preference(
+    key: str,
+    value: str,
+    runtime: ToolRuntime[AgentContext],
+) -> str:
+    """Save a soft user preference for future chats (e.g. spice_level, usual_order, dislike)."""
+    if runtime.store is None:
+        return "Memory store is not available."
+
+    ns = _memory_namespaces(runtime.context.user_id)
+    await runtime.store.aput(ns, key.strip().lower(), {"value": value.strip()})
+    return f"Saved preference '{key}': '{value}'"
+
+
+@tool
+async def forget_preference(
+    key: str,
+    runtime: ToolRuntime[AgentContext],
+) -> str:
+    """Remove a previously saved user preference."""
+    if runtime.store is None:
+        return "Memory store is not available."
+
+    ns = _memory_namespaces(runtime.context.user_id)
+    await runtime.store.adelete(ns, key.strip().lower())
+    return f"Forgot preference '{key}'."
+    
+
+
 logger = logging.getLogger("app.agent")
 
 
@@ -32,25 +77,31 @@ def _postgres_conn_string() -> str:
 
 
 @asynccontextmanager
-async def agent_lifespan() -> AsyncGenerator[AsyncPostgresSaver, None]:
-    """Own the shared Postgres checkpointer for the FastAPI application's lifetime."""
-    logger.info("Initializing Genie Postgres checkpointer")
-    async with AsyncPostgresSaver.from_conn_string(_postgres_conn_string()) as checkpointer:
+async def agent_lifespan() -> AsyncGenerator[tuple[AsyncPostgresSaver, AsyncPostgresStore], None]:
+    """Own the shared Postgres checkpointer and store for the FastAPI application's lifetime."""
+    logger.info("Initializing Genie Postgres checkpointer + store")
+    conn = _postgres_conn_string()
+    async with (
+        AsyncPostgresSaver.from_conn_string(conn) as checkpointer,
+        AsyncPostgresStore.from_conn_string(conn) as store,
+    ):
         await checkpointer.setup()
-        logger.info("Genie Postgres checkpointer ready")
+        await store.setup()
+        logger.info("Genie Postgres checkpointer + store ready")
         try:
-            yield checkpointer
+            yield checkpointer, store
         finally:
-            logger.info("Closing Genie Postgres checkpointer")
+            logger.info("Closing Genie Postgres checkpointer + store")
 
 
 @asynccontextmanager
 async def compiled_agent(
     token: str,
     checkpointer: AsyncPostgresSaver | None = None,
+    store: AsyncPostgresStore | None = None,
     user: User | None = None,
 ) -> AsyncGenerator[Any, None]:
-    """Compile a per-user Genie agent backed by /mcp/ and a shared checkpointer."""
+    """Compile a per-user Genie agent backed by /mcp/, shared checkpointer, and store."""
     transport = StreamableHttpTransport(
         url=settings.mcp_url,
         headers={"Authorization": f"Bearer {token}"},
@@ -73,12 +124,24 @@ async def compiled_agent(
             )
             await active_checkpointer.setup()
 
+        active_store = store
+        if active_store is None:
+            active_store = await stack.enter_async_context(
+                AsyncPostgresStore.from_conn_string(_postgres_conn_string())
+            )
+            await active_store.setup()
+
+        items = await active_store.asearch(_memory_namespaces(str(active_user.id)), limit=20)
+        memories = [f"{item.key}: {item.value.get('value', item.value)}" for item in items]
+
         agent = create_agent(
             model=_get_model(),
-            tools=tools,
+            tools=[*tools, remember_preference, forget_preference],
             middleware=_get_middleware(),
-            system_prompt=_get_prompt(active_user),
+            system_prompt=_get_prompt(active_user, memories),
             checkpointer=active_checkpointer,
+            store=active_store,
+            context_schema=AgentContext,
         )
         yield agent
 
@@ -92,6 +155,7 @@ async def stream_agent_events(
     decisions: list[dict[str, Any]] | None = None,
     checkpointer: AsyncPostgresSaver | None = None,
     user: User | None = None,
+    store:AsyncPostgresStore | None = None
 ) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
     """Stream structured SSE-ready (event, payload) tuples from the compiled agent."""
     started_at = time.perf_counter()
@@ -110,12 +174,16 @@ async def stream_agent_events(
         bool(decisions),
     )
     yield ("meta", {"thread_id": public_thread_id})
+    active_user_id = str(user.id) if user is not None else str(decode_access_token(token))
 
-    async with compiled_agent(token, checkpointer=checkpointer, user=user) as agent:
+    async with compiled_agent(
+        token, checkpointer=checkpointer, store=store, user=user
+    ) as agent:
         async for mode, data in agent.astream(
             agent_input,
             config=config,
             stream_mode=["messages", "updates"],
+            context=AgentContext(user_id=active_user_id),
         ):
             if mode == "messages":
                 if not isinstance(data, tuple) or len(data) != 2:

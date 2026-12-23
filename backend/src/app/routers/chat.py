@@ -44,6 +44,8 @@ async def stream_chat(
     scoped_thread_id = f"user-{user.id}:{public_thread_id}"
     token = credentials.credentials
     checkpointer = getattr(request.app.state, "checkpointer", None)
+    store = getattr(request.app.state,"store",None)
+    
     decisions = (
         [decision.model_dump(exclude_none=True) for decision in payload.decisions]
         if payload.decisions
@@ -60,6 +62,7 @@ async def stream_chat(
                 decisions=decisions,
                 checkpointer=checkpointer,
                 user=user,
+                store=store
             ):
                 yield _format_sse(event, data)
         except asyncio.CancelledError:

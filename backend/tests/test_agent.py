@@ -26,15 +26,17 @@ def test_get_prompt_injects_user_context():
         allergens=["peanut", "dairy"],
         default_budget=400,
     )
-    prompt = prompts_module._get_prompt(user)
+    prompt = prompts_module._get_prompt(user, ["spice_level: extra spicy"])
     assert "Hyderabad" in prompt
     assert "Banjara Hills" in prompt
     assert "jain" in prompt
     assert "peanut, dairy" in prompt
     assert "₹400" in prompt
     assert "do NOT ask" in prompt
+    assert "spice_level: extra spicy" in prompt
 
     assert "Current user profile" not in prompts_module._get_prompt(None)
+    assert agent_module._memory_namespaces("u1") != agent_module._memory_namespaces("u2")
 
 
 def test_extract_text_handles_strings_and_content_blocks():
@@ -116,10 +118,11 @@ async def test_stream_agent_events_emits_tokens_tools_and_interrupt(monkeypatch)
     captured: dict = {}
 
     class FakeAgent:
-        async def astream(self, agent_input, config, stream_mode):
+        async def astream(self, agent_input, config, stream_mode, context=None):
             captured["input"] = agent_input
             captured["config"] = config
             captured["stream_mode"] = stream_mode
+            captured["context"] = context
 
             # Ignored non-AI chunk
             yield ("messages", (HumanMessage(content="ignore me"), {}))
@@ -170,14 +173,17 @@ async def test_stream_agent_events_emits_tokens_tools_and_interrupt(monkeypatch)
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(token: str, checkpointer=None, user=None):
+    async def fake_compiled_agent(token: str, checkpointer=None, store=None, user=None):
         captured["token"] = token
         captured["checkpointer"] = checkpointer
+        captured["store"] = store
         captured["user"] = user
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-1")
     sentinel_checkpointer = object()
+    sentinel_store = object()
 
     events = [
         event
@@ -187,11 +193,14 @@ async def test_stream_agent_events_emits_tokens_tools_and_interrupt(monkeypatch)
             public_thread_id="t-1",
             message="Order paneer",
             checkpointer=sentinel_checkpointer,
+            store=sentinel_store,
         )
     ]
 
     assert captured["token"] == "tok-1"
     assert captured["checkpointer"] is sentinel_checkpointer
+    assert captured["store"] is sentinel_store
+    assert captured["context"] == agent_module.AgentContext(user_id="user-1")
     assert captured["config"] == {"configurable": {"thread_id": "user-1:t-1"}}
     assert captured["input"] == {"messages": [{"role": "user", "content": "Order paneer"}]}
     assert captured["stream_mode"] == ["messages", "updates"]
@@ -218,17 +227,20 @@ async def test_stream_agent_events_resumes_with_command_for_decisions(monkeypatc
     captured: dict = {}
 
     class FakeAgent:
-        async def astream(self, agent_input, config, stream_mode):
+        async def astream(self, agent_input, config, stream_mode, context=None):
             captured["input"] = agent_input
+            captured["context"] = context
             yield ("messages", (AIMessageChunk(content="Order placed."), {}))
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
         captured["checkpointer"] = checkpointer
+        captured["store"] = store
         captured["user"] = user
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-2")
 
     events = [
         event
@@ -257,6 +269,20 @@ def test_hitl_middleware_allows_reject_for_place_and_cancel_order(monkeypatch):
     assert "reject" in hitl.interrupt_on["cancel_order"]["allowed_decisions"]
     assert hitl.interrupt_on["place_order"]["allowed_decisions"] == ["approve", "edit", "reject"]
     assert hitl.interrupt_on["cancel_order"]["allowed_decisions"] == ["approve", "reject"]
+
+    model_limit = next(
+        mw for mw in middlewares if isinstance(mw, middleware_module.ModelCallLimitMiddleware)
+    )
+    tool_limit = next(
+        mw for mw in middlewares if isinstance(mw, middleware_module.ToolCallLimitMiddleware)
+    )
+    assert model_limit.run_limit == 10
+    assert model_limit.thread_limit == 40
+    assert model_limit.exit_behavior == "end"
+    assert tool_limit.run_limit == 12
+    assert tool_limit.thread_limit == 50
+    assert tool_limit.exit_behavior == "continue"
+
     assert isinstance(middlewares[-1], middleware_module.NormalizeToolMessagesMiddleware)
 
 

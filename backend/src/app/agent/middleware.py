@@ -8,9 +8,11 @@ from langchain.agents.middleware import (
     AgentMiddleware,
     ContextEditingMiddleware,
     HumanInTheLoopMiddleware,
+    ModelCallLimitMiddleware,
     ModelRequest,
     ModelResponse,
     SummarizationMiddleware,
+    ToolCallLimitMiddleware,
 )
 from langchain_core.messages import BaseMessage, ToolMessage
 
@@ -71,6 +73,16 @@ def _get_middleware() -> list[Any]:
             keep=("messages", 30),
             summary_prompt=_summary_prompt,
             model=_get_model(settings.summary_model),
+        ),
+        ModelCallLimitMiddleware(
+            thread_limit=40,
+            run_limit=10,
+            exit_behavior="end",
+        ),
+        ToolCallLimitMiddleware(
+            thread_limit=50,
+            run_limit=12,
+            exit_behavior="continue",
         ),
         HumanInTheLoopMiddleware(
             interrupt_on={

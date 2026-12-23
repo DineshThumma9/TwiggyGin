@@ -30,11 +30,13 @@ logger = logging.getLogger("app.http")
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting Twiggy Commerce API + MCP server + Genie agent")
     await init_db()
-    async with mcp_app.lifespan(app), agent_lifespan() as checkpointer:
+    async with mcp_app.lifespan(app), agent_lifespan() as (checkpointer,store):
         app.state.checkpointer = checkpointer
+        app.state.store = store
         try:
             yield
         finally:
+            app.state.store = None 
             app.state.checkpointer = None
             logger.info("Shutting down Twiggy Commerce API + MCP server + Genie agent")
             await engine.dispose()
