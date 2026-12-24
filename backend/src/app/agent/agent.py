@@ -1,5 +1,6 @@
 """Genie agent lifecycle, compilation, and SSE event streaming."""
 
+import asyncio
 import logging
 import re
 import time
@@ -299,8 +300,6 @@ async def compiled_agent(
 
     async with AsyncExitStack() as stack:
         adapter = await stack.enter_async_context(MCPAdapter(Client(transport)))
-        tools = await adapter.list_tools()
-
         active_checkpointer = checkpointer
         if active_checkpointer is None:
             active_checkpointer = await stack.enter_async_context(
@@ -315,11 +314,16 @@ async def compiled_agent(
             )
             await active_store.setup()
 
-        items = await active_store.asearch(_memory_namespaces(str(active_user.id)), limit=20)
-        memories = [f"{item.key}: {item.value.get('value', item.value)}" for item in items]
+        async def _load_cart() -> Any:
+            async with async_session_factory() as session:
+                return await get_cart(session, active_user)
 
-        async with async_session_factory() as session:
-            cart = await get_cart(session, active_user)
+        tools, items, cart = await asyncio.gather(
+            adapter.list_tools(),
+            active_store.asearch(_memory_namespaces(str(active_user.id)), limit=20),
+            _load_cart(),
+        )
+        memories = [f"{item.key}: {item.value.get('value', item.value)}" for item in items]
 
         agent = create_agent(
             model=_get_model(),
