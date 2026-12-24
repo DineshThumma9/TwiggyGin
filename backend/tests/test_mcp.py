@@ -2,6 +2,7 @@ import importlib
 
 import pytest
 from fastmcp.exceptions import ToolError
+from httpx import ASGITransport, AsyncClient
 
 from app.mcp import mcp
 from app.models import DietType, OrderStatus, VegType
@@ -21,6 +22,26 @@ def mcp_auth(monkeypatch, db_factory):
         monkeypatch.setattr(mcp_module, "get_http_headers", lambda include=None: headers)
 
     return set_header
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/"])
+async def test_mcp_http_without_redirects(path):
+    from app.main import app, mcp_app
+
+    async with mcp_app.lifespan(app), AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://localhost", follow_redirects=False
+    ) as client:
+        assert (await client.post(path)).status_code == 401
+        response = await client.post(
+            path,
+            headers={
+                "Authorization": f"Bearer {create_access_token(make_user().id)}",
+                "Accept": "application/json, text/event-stream",
+            },
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        )
+        assert response.status_code == 200
+        assert "view_cart" in response.text
 
 
 async def test_lists_all_eight_required_tools():

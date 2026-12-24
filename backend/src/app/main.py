@@ -68,6 +68,11 @@ async def protect_mcp_endpoint(request: Request, call_next):
             )
         from app.mcp.mcp import reset_authenticated_user_id, set_authenticated_user_id
 
+        # Starlette mounts match /mcp/ by default. Route /mcp internally so
+        # clients can send MCP requests without following a redirect.
+        if request.url.path == "/mcp":
+            request.scope["path"] = "/mcp/"
+
         ctx_token = set_authenticated_user_id(user_id)
         try:
             return await call_next(request)

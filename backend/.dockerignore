@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.git/
+.env*
+logs/
+.pytest_cache/
+.deepeval/
+evals/
+tests/
