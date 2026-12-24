@@ -159,8 +159,8 @@ export function RestaurantPage() {
           Back
         </button>
 
-        <section className="mt-4 overflow-hidden rounded-2xl border border-line bg-card">
-          <div className="grid gap-4 p-4 sm:p-6 md:grid-cols-[minmax(0,1fr)_220px] md:items-center">
+        <section className="mt-5 overflow-hidden border-b border-line">
+          <div className="grid gap-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:items-center">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-2xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
@@ -208,7 +208,7 @@ export function RestaurantPage() {
             </div>
 
             {heroDish && (
-              <div className="hidden h-36 overflow-hidden rounded-xl border border-line bg-paper md:block">
+              <div className="hidden h-40 overflow-hidden rounded-lg bg-paper md:block">
                 <FoodImage
                   dish={heroDish}
                   cuisine={restaurant.cuisine}
@@ -274,15 +274,15 @@ export function RestaurantPage() {
               <p className="text-sm text-ink-soft">No dishes match your filter.</p>
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
               {filteredDishes.map((dish) => {
                 const qty = lines.find((line) => line.dishId === dish.id)?.quantity ?? 0
                 return (
                   <article
                     key={dish.id}
-                    className="flex flex-col overflow-hidden rounded-xl border border-line bg-card"
+                    className="flex min-h-40 overflow-hidden rounded-lg border border-line bg-card"
                   >
-                    <div className="relative h-36 overflow-hidden bg-paper">
+                    <div className="relative w-32 shrink-0 overflow-hidden bg-paper sm:w-44">
                       <FoodImage
                         dish={dish}
                         cuisine={restaurant.cuisine}
@@ -294,7 +294,7 @@ export function RestaurantPage() {
                       </span>
                     </div>
 
-                    <div className="flex flex-1 flex-col p-3">
+                    <div className="flex min-w-0 flex-1 flex-col p-4">
                       <div className="flex items-start gap-1.5">
                         <span className="mt-0.5 shrink-0">
                           <VegTypeMark vegType={dish.veg_type} />

@@ -145,18 +145,18 @@
 
 .dark {
   /* Calm precision palette (dark) */
-  --paper: #0b110e;
-  --pine: #8fcbb2;
-  --pine-soft: #a7dcc6;
+  --paper: #171715;
+  --pine: #a9d7a4;
+  --pine-soft: #bde7b7;
   --pine-deep: #6fb69a;
-  --mist: #1b3028;
+  --mist: #354438;
   --mist-deep: #2d4a3e;
   --amber: #e3a94a;
   --amber-soft: #332716;
-  --ink: #edf3ee;
-  --ink-soft: #9fb0a6;
-  --line: #27332c;
-  --line-soft: #1e2923;
+  --ink: #f3f1e8;
+  --ink-soft: #b6b6aa;
+  --line: #45463f;
+  --line-soft: #393a34;
   --warn: #f0c070;
   --warn-soft: #332716;
   --warn-border: #5a4524;
@@ -171,38 +171,38 @@
   --shadow-float-value: 0 16px 36px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--line);
 
   /* shadcn/ui tokens */
-  --background: #0b110e;
-  --foreground: #edf3ee;
-  --card: #131b17;
-  --card-foreground: #edf3ee;
-  --popover: #131b17;
-  --popover-foreground: #edf3ee;
-  --primary: #8fcbb2;
+  --background: #171715;
+  --foreground: #f3f1e8;
+  --card: #292a26;
+  --card-foreground: #f3f1e8;
+  --popover: #32332e;
+  --popover-foreground: #f3f1e8;
+  --primary: #a9d7a4;
   --primary-foreground: #0c1611;
-  --secondary: #1b3028;
+  --secondary: #354438;
   --secondary-foreground: #d7ece2;
-  --muted: #1a241f;
-  --muted-foreground: #a3b2a8;
+  --muted: #292c32;
+  --muted-foreground: #b6b6aa;
   --accent: #1b3028;
   --accent-foreground: #d7ece2;
   --destructive: #f08a76;
   --destructive-foreground: #1c0b08;
-  --border: #27332c;
-  --input: #2f3d35;
-  --ring: #8fcbb2;
-  --chart-1: #8fcbb2;
+  --border: #45463f;
+  --input: #494d56;
+  --ring: #a9d7a4;
+  --chart-1: #a9d7a4;
   --chart-2: #e3a94a;
   --chart-3: #5c9f84;
   --chart-4: #2d4a3e;
   --chart-5: #b7c5bc;
-  --sidebar: #0f1612;
-  --sidebar-foreground: #edf3ee;
-  --sidebar-primary: #8fcbb2;
+  --sidebar: #20211e;
+  --sidebar-foreground: #f3f1e8;
+  --sidebar-primary: #a9d7a4;
   --sidebar-primary-foreground: #0c1611;
   --sidebar-accent: #1b3028;
   --sidebar-accent-foreground: #d7ece2;
-  --sidebar-border: #222e27;
-  --sidebar-ring: #8fcbb2;
+  --sidebar-border: #393a34;
+  --sidebar-ring: #a9d7a4;
 }
 
 @layer base {
@@ -233,7 +233,7 @@
   }
   .dark ::selection {
     background: #2d4a3e;
-    color: #edf3ee;
+    color: #f3f1e8;
   }
   button,
   [role="button"] {

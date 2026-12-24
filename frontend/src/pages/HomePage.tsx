@@ -122,8 +122,8 @@ export function HomePage() {
 
   return (
     <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto max-w-[1440px] px-4 pt-5 pb-20 sm:px-6 lg:px-8">
-        <section className="overflow-hidden rounded-2xl border border-line bg-card p-5 sm:p-6">
+      <div className="mx-auto max-w-[1440px] px-4 pt-6 pb-20 sm:px-6 lg:px-10">
+        <section className="overflow-hidden rounded-xl border border-line bg-card p-6 sm:p-8">
           <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)] lg:gap-8">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
@@ -337,7 +337,7 @@ export function HomePage() {
           </div>
         </section>
 
-        <section id="search-results" className="mt-8 scroll-mt-4">
+        <section id="search-results" className="mt-12 scroll-mt-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-ink">
@@ -371,7 +371,7 @@ export function HomePage() {
               No kitchens match “{query.trim() || 'your filters'}” in {city}.
             </div>
           ) : (
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {restaurants.slice(0, 12).map((restaurant) => {
               const sampleDish = sampleDishByRestaurant.get(restaurant.id)
               return (
@@ -379,7 +379,7 @@ export function HomePage() {
                   key={restaurant.id}
                   type="button"
                   onClick={() => openRestaurant(restaurant.id)}
-                  className="flex items-center gap-3 rounded-xl border border-line bg-card p-3 text-left transition-colors hover:border-pine/40 hover:bg-mist/30"
+                  className="flex items-center gap-4 rounded-lg border border-line bg-card p-4 text-left transition-colors hover:border-pine/40 hover:bg-mist/30"
                 >
                   {sampleDish ? (
                     <FoodImage
@@ -418,7 +418,7 @@ export function HomePage() {
           )}
         </section>
 
-        <section id="popular-dishes" className="mt-8 scroll-mt-4">
+        <section id="popular-dishes" className="mt-12 scroll-mt-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-ink">
@@ -457,7 +457,7 @@ export function HomePage() {
               </button>
             </div>
           ) : isLoadingDishes && dishes.length === 0 ? (
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {Array.from({ length: 10 }).map((_, idx) => (
                 <div
                   key={idx}
@@ -490,7 +490,7 @@ export function HomePage() {
               </div>
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {dishes.map((dish) => {
                 const qty = lines.find((line) => line.dishId === dish.id)?.quantity ?? 0
                 const containsPeanut = dish.allergens.includes('peanut')
@@ -502,7 +502,7 @@ export function HomePage() {
                     <button
                       type="button"
                       onClick={() => openRestaurant(dish.restaurant_id)}
-                      className="relative h-36 overflow-hidden bg-paper text-left"
+                      className="relative h-44 overflow-hidden bg-paper text-left"
                       aria-label={`View ${dish.restaurant_name} menu`}
                     >
                       <FoodImage
@@ -516,7 +516,7 @@ export function HomePage() {
                       </span>
                     </button>
 
-                    <div className="flex flex-1 flex-col p-3">
+                    <div className="flex flex-1 flex-col p-4">
                       <div className="flex items-start gap-1.5">
                         <span className="mt-0.5 shrink-0">
                           <VegTypeMark vegType={dish.veg_type} />

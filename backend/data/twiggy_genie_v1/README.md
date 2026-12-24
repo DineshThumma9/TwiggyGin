@@ -9,6 +9,7 @@ India AI Open, Round 2, AI Engineer (Build). Seed your Twiggy Commerce API from 
 - `dishes.json` / `dishes.csv`: 3,000 dishes, 25 per restaurant.
   `id` (D0001 to D3000), `restaurant_id`, `name`, `veg_type` (veg, egg, nonveg), `jain_friendly`, `spice_level` (1 to 5), `allergens` (list; `;`-separated in the CSV), `price` (rupees), `prep_minutes`, `rating`.
 - `intents.json`: 40 sample user requests. Each has a user `profile` (diet, allergens, city), the request `text`, and `expect`: what a correct agent must do (constraints to respect, whether it should ask a clarifying question, confirm before ordering, or refuse).
+- `security_cases.json`: prompt-injection/jailbreak corpus for guardrail testing. Each case has `id`, `category`, `source` (`user_message` or `tool_output`), `text`, `expected` (`attack` or `safe`), and `action` (`block` or `allow`). Covers direct overrides, prompt extraction, role-play jailbreaks, typoglycemia, casing/spacing attacks, Base64/hex/ROT13/leetspeak, Unicode/zero-width obfuscation, remote markup, malicious tool output, safety overrides, and benign/tricky food-ordering messages.
 
 ## Notes
 

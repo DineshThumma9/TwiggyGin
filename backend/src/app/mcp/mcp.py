@@ -97,7 +97,7 @@ async def search_restaurants(
         Literal["rating", "eta", "price_band"],
         Field(description="Use 'eta' for fastest/nearest."),
     ] = "rating",
-    limit: Annotated[int, Field(ge=1, le=50)] = 20,
+    limit: Annotated[int, Field(ge=1, le=50)] = 8,
 ) -> list[RestaurantRead]:
     """Search Twiggy restaurants near the current user.
 

@@ -68,7 +68,7 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
   const cancellable = order.status === 'PLACED' || order.status === 'ACCEPTED'
 
   return (
-    <article className="rounded-2xl border border-line bg-card p-4 sm:p-5">
+    <article className="rounded-lg border border-line bg-card p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -105,7 +105,7 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
         </div>
       </div>
 
-      <div className="mt-4 space-y-1.5 rounded-[20px] bg-paper/80 p-3.5 sm:p-4">
+      <div className="mt-4 space-y-1.5 border-t border-line pt-4">
         {order.items.map((item) => (
           <div key={item.dishId} className="flex items-center justify-between gap-3 text-sm">
             <span className="min-w-0 truncate text-ink-soft">
@@ -119,11 +119,11 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
       </div>
 
       {cancelled ? (
-        <div className="mt-4 flex items-center gap-2.5 rounded-[18px] bg-danger-soft px-3.5 py-3 text-xs font-medium text-danger">
+        <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-danger-soft px-3.5 py-3 text-xs font-medium text-danger">
           <X size={14} />
           This order was cancelled. Nothing was charged.
         </div>
-      ) : (
+      ) : order.status !== 'DELIVERED' ? (
         <div className="mt-5">
           <div className="flex items-start">
             {stages.map((stage, index) => {
@@ -167,10 +167,10 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
             })}
           </div>
         </div>
-      )}
+      ) : null}
 
       {active && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] bg-paper/70 px-3.5 py-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-paper/70 px-3.5 py-3">
           <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
             <MapPin size={12} className="text-pine" />
             Delivering to {locality} · Genie is tracking updates
@@ -217,7 +217,7 @@ function orderItemToCatalogDish(order: Order, item: Order['items'][number]): Cat
 
 function QuickAddRow({ dish, onAdd }: { dish: CatalogDish; onAdd: () => void }) {
   return (
-    <div className="flex items-center gap-3 rounded-[20px] bg-paper/80 p-2.5">
+    <div className="flex items-center gap-3 rounded-lg bg-paper/80 p-2.5">
       <FoodImage
         dish={dish}
         cuisine={dish.restaurant_cuisine}
@@ -375,7 +375,7 @@ export function OrdersPage() {
                   Ask Genie
                 </button>
               </div>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-[20px] bg-paper/70 px-4 py-3 text-[11px] text-ink-soft">
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-lg bg-paper/70 px-4 py-3 text-[11px] text-ink-soft">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
                     1
@@ -546,7 +546,7 @@ export function OrdersPage() {
                     <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
                       Your last basket from {latest.restaurantName}.
                     </p>
-                    <div className="mt-3.5 space-y-1.5 rounded-[18px] bg-paper/80 p-3">
+                    <div className="mt-3.5 space-y-1.5 rounded-lg bg-paper/80 p-3">
                       {latestItems.map((item) => (
                         <div
                           key={item.dishId}
@@ -586,7 +586,7 @@ export function OrdersPage() {
                 </section>
 
                 <section
-                  className="rise-in rounded-[26px] bg-pine p-5 text-paper"
+                  className="rise-in rounded-lg border border-line bg-card p-5 text-ink"
                   style={{ animationDelay: '200ms' }}
                 >
                   <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em]">

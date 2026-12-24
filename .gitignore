@@ -49,3 +49,5 @@ logs/
 .DS_Store
 Thumbs.db
 *.sw?
+backend/evals/
+backend/scripts/

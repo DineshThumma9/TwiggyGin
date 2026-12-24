@@ -180,34 +180,67 @@ function InterruptCard({
                 const isRejecting = rejectingIndex === index
                 const staged = stagedDecisions[index]
 
+                const isOrderAction = req.name === 'place_order' || req.name === 'cancel_order'
+                const isPlaceOrder = req.name === 'place_order'
+                const isCancelOrder = req.name === 'cancel_order'
+                const rawRef =
+                  typeof req.args?.confirmation_id === 'string'
+                    ? req.args.confirmation_id
+                    : typeof req.args?.order_id === 'string'
+                      ? req.args.order_id
+                      : null
+
                 return (
                   <div
                     key={`${req.name ?? 'action'}-${index}`}
-                    className="rounded-lg border border-line bg-card p-3 text-xs text-ink-soft"
+                    className="rounded-lg border border-line bg-card p-3.5 text-xs text-ink-soft"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-mono font-medium text-ink">{req.name ?? 'action'}</p>
-                      <span className="text-[10.5px] text-ink-soft">
-                        Allowed: {allowed.join(', ')}
-                      </span>
+                      <p className="font-medium text-ink">
+                        {isPlaceOrder
+                          ? 'Place this order?'
+                          : isCancelOrder
+                            ? 'Cancel this order?'
+                            : (req.name ?? 'action')}
+                      </p>
+                      {rawRef ? (
+                        <span className="rounded bg-paper px-1.5 py-0.5 font-mono text-[10.5px] text-ink-soft">
+                          #{rawRef.slice(0, 8)}
+                        </span>
+                      ) : !isOrderAction ? (
+                        <span className="text-[10.5px] text-ink-soft">
+                          Allowed: {allowed.join(', ')}
+                        </span>
+                      ) : null}
                     </div>
 
-                    {req.description && (
-                      <p className="mt-1 leading-relaxed">{req.description}</p>
+                    {isOrderAction ? (
+                      <p className="mt-1 leading-relaxed text-ink-soft">
+                        {isPlaceOrder
+                          ? 'Confirm to place the order shown above, or edit it in chat first.'
+                          : 'Confirm to cancel this order.'}
+                      </p>
+                    ) : (
+                      req.description && (
+                        <p className="mt-1 leading-relaxed">{req.description}</p>
+                      )
                     )}
 
-                    {req.args && Object.keys(req.args).length > 0 && !isEditing && (
-                      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-paper px-2.5 py-2 font-mono text-[11px]">
-                        {Object.entries(req.args).map(([key, value]) => (
-                          <div key={key} className="contents">
-                            <dt className="text-ink-soft">{key}</dt>
-                            <dd className="break-all text-ink">
-                              {typeof value === 'string' ? value : JSON.stringify(value)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    )}
+                    {!isOrderAction &&
+                      req.args &&
+                      Object.keys(req.args).length > 0 &&
+                      !isEditing && (
+                        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-paper px-2.5 py-2 font-mono text-[11px]">
+                          {Object.entries(req.args).map(([key, value]) => (
+                            <div key={key} className="contents">
+                              <dt className="text-ink-soft">{key}</dt>
+                              <dd className="break-all text-ink">
+                                {typeof value === 'string' ? value : JSON.stringify(value)}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
 
                     {!resolved && isEditing && (
                       <div className="mt-2.5 space-y-2 rounded-md border border-line bg-paper p-2.5">
@@ -330,19 +363,39 @@ function InterruptCard({
                     )}
 
                     {!resolved && !isEditing && !isRejecting && (
-                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
                         {canApprove && (
                           <button
                             type="button"
                             disabled={isThinking}
                             onClick={() => submitSingleOrStage(index, { type: 'approve' })}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine px-3 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-60"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-60"
                           >
                             <Check size={12} />
-                            Approve
+                            {isPlaceOrder
+                              ? 'Place order'
+                              : isCancelOrder
+                                ? 'Confirm cancel'
+                                : 'Approve'}
                           </button>
                         )}
-                        {canEdit && (
+                        {isPlaceOrder && canReject && (
+                          <button
+                            type="button"
+                            disabled={isThinking}
+                            onClick={() =>
+                              submitSingleOrStage(index, {
+                                type: 'reject',
+                                message: 'I want to edit this order before placing it.',
+                              })
+                            }
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
+                          >
+                            <Pencil size={12} />
+                            Edit order
+                          </button>
+                        )}
+                        {!isOrderAction && canEdit && (
                           <button
                             type="button"
                             disabled={isThinking}
@@ -361,7 +414,7 @@ function InterruptCard({
                             className="inline-flex h-8 items-center gap-1 rounded-lg border border-danger-border bg-card px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-60"
                           >
                             <X size={12} />
-                            Reject
+                            {isOrderAction ? 'Cancel' : 'Reject'}
                           </button>
                         )}
                         {staged && (

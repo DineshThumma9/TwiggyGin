@@ -33,6 +33,9 @@ dependencies = [
     "langchain-cerebras>=0.8.2",
     "langchain-cloudflare>=0.4.5",
     "langchain-google-genai>=4.6.1",
+    "deepeval>=2.6.7",
+    "guardrails-ai>=0.11.0",
+    "onnxruntime>=1.32.0",
 ]
 
 [project.scripts]

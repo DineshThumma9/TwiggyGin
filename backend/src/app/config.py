@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,6 +34,9 @@ class Settings(BaseSettings):
     summary_model: str | None = None
     llm_max_tokens: int = 2048
     llm_timeout: float = 60.0
+    # Optional pricing config for eval cost reporting (USD per 1M tokens).
+    llm_input_cost_per_million: float = 0.0
+    llm_output_cost_per_million: float = 0.0
 
     nvidia_api_key: str | None = None
     nvidia_model: str = ""
@@ -55,5 +59,35 @@ class Settings(BaseSettings):
     cloudflare_account_id: str | None = None
     cloudflare_model: str = ""
 
+    # LangSmith observability (read from os.environ by LangChain/LangSmith)
+    langsmith_api_key: str | None = None
+    langchain_api_key: str | None = None
+    langsmith_tracing: str | None = None
+    langchain_tracing_v2: str | None = None
+    langsmith_project: str | None = None
+    langchain_project: str | None = None
+    langsmith_endpoint: str | None = None
+    langchain_endpoint: str | None = None
+
 
 settings = Settings()
+
+
+def _export_langsmith_env() -> None:
+    """Export LangSmith vars from .env into os.environ for LangChain/LangGraph."""
+    env_map = {
+        "LANGSMITH_API_KEY": settings.langsmith_api_key or settings.langchain_api_key,
+        "LANGCHAIN_API_KEY": settings.langchain_api_key or settings.langsmith_api_key,
+        "LANGSMITH_TRACING": settings.langsmith_tracing or settings.langchain_tracing_v2,
+        "LANGCHAIN_TRACING_V2": settings.langchain_tracing_v2 or settings.langsmith_tracing,
+        "LANGSMITH_PROJECT": settings.langsmith_project or settings.langchain_project,
+        "LANGCHAIN_PROJECT": settings.langchain_project or settings.langsmith_project,
+        "LANGSMITH_ENDPOINT": settings.langsmith_endpoint or settings.langchain_endpoint,
+        "LANGCHAIN_ENDPOINT": settings.langchain_endpoint or settings.langsmith_endpoint,
+    }
+    for key, value in env_map.items():
+        if value:
+            os.environ.setdefault(key, value.strip())
+
+
+_export_langsmith_env()

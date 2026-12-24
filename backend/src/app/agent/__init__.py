@@ -3,11 +3,23 @@ from app.agent.agent import (
     compiled_agent,
     stream_agent_events,
 )
-from app.agent.middleware import NormalizeToolMessagesMiddleware
+from app.agent.middleware import (
+    NormalizeToolMessagesMiddleware,
+    PromptInjectionGuardMiddleware,
+)
+from app.agent.security import (
+    OnnxPromptInjectionDetector,
+    canonicalize_text,
+    get_injection_detector,
+)
 
 __all__ = [
     "NormalizeToolMessagesMiddleware",
+    "OnnxPromptInjectionDetector",
+    "PromptInjectionGuardMiddleware",
     "agent_lifespan",
+    "canonicalize_text",
     "compiled_agent",
+    "get_injection_detector",
     "stream_agent_events",
 ]
