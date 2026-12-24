@@ -1,5 +1,7 @@
 """System and summarization prompt builders for Genie."""
 
+from typing import Any
+
 from app.models import User
 
 
@@ -63,7 +65,34 @@ Saved soft preferences (SQL profile rules always win):
 {lines}"""
 
 
-def _get_prompt(user: User | None = None, memories: list[str] | None = None) -> str:
+def _format_cart_summary(cart: Any | None, max_items: int = 3) -> str:
+    """Compact, bounded 1-line summary of the user's single-restaurant cart."""
+    if cart is None or not getattr(cart, "items", None):
+        return "Current cart: empty."
+    items = list(cart.items)
+    restaurant = (
+        f"{cart.restaurant_name} ({cart.restaurant_id})"
+        if getattr(cart, "restaurant_name", None)
+        else str(getattr(cart, "restaurant_id", "unknown"))
+    )
+    total_qty = int(getattr(cart, "item_count", sum(i.quantity for i in items)))
+    subtotal = int(getattr(cart, "total_amount", 0))
+    if len(items) <= max_items:
+        preview = ", ".join(f"{i.quantity}× {i.dish_name}" for i in items)
+        return f"Current cart: {restaurant} — {preview} (subtotal ₹{subtotal})."
+    sample = ", ".join(i.dish_name for i in items[:max_items])
+    remaining = len(items) - max_items
+    return (
+        f"Current cart: {restaurant} — {total_qty} items across {len(items)} dishes "
+        f"(e.g. {sample}, +{remaining} more; subtotal ₹{subtotal})."
+    )
+
+
+def _get_prompt(
+    user: User | None = None,
+    memories: list[str] | None = None,
+    cart: Any | None = None,
+) -> str:
     base = """Use the available tools to help the user find food, manage their cart, and place, track, or cancel orders.
 
 GROUNDING AND SAFETY
@@ -78,6 +107,7 @@ TOOL WORKFLOW (follow this, do not narrate it)
 3. Inspect at most 2-3 restaurants with get_menu (use diet/exclude_allergens/max_price/min_spice filters). Pick the best matching dish or dishes.
 4. Order vs suggest:
    - If the user asked to order/get/want a specific item or meal (e.g., "order...", "get me...", "chicken biryani for two", "10 paneer biryanis"), add the best match with add_to_cart (correct quantity), call preview_order, then show the preview (restaurant, items, quantities, total ₹, ETA) and ask for explicit confirmation. Do not stop after only listing options.
+   - If Current cart already holds items from a different restaurant, do NOT call add_to_cart yet — ask whether to replace the cart or pick a dish from the current restaurant. Only pass replace_cart=true after the user explicitly confirms replacing the cart.
    - If the user only wants ideas/options (e.g., "a dessert under 150", "a light jain lunch" if you need a choice), present 2-3 concrete options with restaurant, dish, price, ETA, and key attributes. Add to cart only when they choose or when it is clearly an order request.
 5. If no match exists after one refinement, stop searching and say honestly what you couldn't find, what you checked, and suggest a concrete safe alternative from the data you fetched.
 6. Hard tool budget: at most 8 tool calls per turn. Aim to finish in 4-6. Never end with only planning text like "Let me check..." or an empty reply. If tools hit a limit or fail, immediately synthesize the best helpful answer from what you already have: state what you found, what you couldn't find, and a clear next step.
@@ -92,6 +122,8 @@ STYLE
     user_data_parts: list[str] = []
     if user is not None:
         user_data_parts.append(_format_user_context(user).strip())
+    if cart is not None:
+        user_data_parts.append(_format_cart_summary(cart))
     if memories:
         user_data_parts.append(_format_memories(memories).strip())
     user_data = "\n\n".join(user_data_parts) or "No additional user data provided."

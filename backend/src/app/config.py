@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     # LLM / Genie agent settings
     # Override MCP_URL when deploying the API on a host or port other than localhost:8000.
     mcp_url: str = "http://localhost:8000/mcp/"
-    llm_provider: str = "groq"
+    llm_provider: str = "openrouter"
     llm_model: str = ""
     summary_model: str | None = None
     llm_max_tokens: int = 2048

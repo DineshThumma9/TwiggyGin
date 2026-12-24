@@ -9,6 +9,7 @@ from app.models.enums import OrderStatus, VegType
 class CartItemAdd(SQLModel):
     dish_id: str = Field(max_length=16)
     quantity: int = Field(default=1, ge=1, le=50)
+    replace_cart: bool = False
 
 
 class CartItemUpdate(SQLModel):

@@ -33,6 +33,7 @@ from app.db import async_session_factory
 from app.models import User
 from app.security import decode_access_token
 from app.services.auth import get_user_by_id
+from app.services.cart import get_cart
 
 
 from dataclasses import dataclass
@@ -317,11 +318,14 @@ async def compiled_agent(
         items = await active_store.asearch(_memory_namespaces(str(active_user.id)), limit=20)
         memories = [f"{item.key}: {item.value.get('value', item.value)}" for item in items]
 
+        async with async_session_factory() as session:
+            cart = await get_cart(session, active_user)
+
         agent = create_agent(
             model=_get_model(),
             tools=[*tools, remember_preference, forget_preference],
             middleware=_get_middleware(),
-            system_prompt=_get_prompt(active_user, memories),
+            system_prompt=_get_prompt(active_user, memories, cart=cart),
             checkpointer=active_checkpointer,
             store=active_store,
             context_schema=AgentContext,
@@ -508,7 +512,7 @@ async def stream_agent_events(
                 structured_synthesis_prompt = create_structured_prompt(
                     _SYNTHESIS_SYSTEM_PROMPT, synthesis_request
                 )
-                synthesis_model = _get_model()
+                synthesis_model = _get_model().with_retry(stop_after_attempt=2)
                 response = await synthesis_model.ainvoke(
                     [HumanMessage(content=structured_synthesis_prompt)]
                 )

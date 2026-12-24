@@ -6,11 +6,14 @@ import {
   CheckCircle2,
   ChevronDown,
   Loader2,
+  Minus,
   Pencil,
+  Plus,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Terminal,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react'
@@ -18,6 +21,7 @@ import {
 import type { ChatDecision, ChatInterruptPayload } from '@/api/endpoints/chat'
 import { Markdown } from '@/components/genie/Markdown'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
+import { useCartStore } from '@/stores/cart-store'
 import { useGenieStore, type GenieMessage } from '@/stores/genie-store'
 import { useProfileStore } from '@/stores/profile-store'
 import { cn } from '@/lib/utils'
@@ -34,6 +38,15 @@ const quickSuggestions = suggestionPrompts.slice(0, 2)
 function parseDuration(duration: string) {
   const match = duration.match(/(\d+)/)
   return match ? Number(match[1]) : 0
+}
+
+function getUserEditLabel(call: NonNullable<GenieMessage['toolCalls']>[number]): string | null {
+  if (!call.done || call.ok) return null
+  const detail = call.detail || ''
+  if (!/user rejected the tool call/i.test(detail)) return null
+  if (/updated my cart/i.test(detail)) return 'Cart updated — refreshing preview'
+  if (/edit this order/i.test(detail)) return 'Paused to edit order'
+  return 'Cancelled by you'
 }
 
 function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
@@ -67,29 +80,40 @@ function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
       </button>
       {open && (
         <div className="mt-1 space-y-0.5">
-          {calls.map((call) => (
-            <div
-              key={call.id}
-              className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[11px] transition hover:bg-card/60"
-            >
-              {!call.done ? (
-                <Loader2 size={13} className="shrink-0 animate-spin text-pine" />
-              ) : call.ok ? (
-                <CheckCircle2 size={13} className="shrink-0 text-pine" />
-              ) : (
-                <XCircle size={13} className="shrink-0 text-danger" />
-              )}
-              <span className="w-[112px] shrink-0 truncate font-mono font-medium text-ink sm:w-[132px]">
-                {call.name}
-              </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-ink-soft" title={call.detail}>
-                {call.detail}
-              </span>
-              <span className="w-12 shrink-0 text-right font-mono text-ink-soft/70">
-                {call.duration}
-              </span>
-            </div>
-          ))}
+          {calls.map((call) => {
+            const userEditLabel = getUserEditLabel(call)
+            return (
+              <div
+                key={call.id}
+                className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[11px] transition hover:bg-card/60"
+              >
+                {!call.done ? (
+                  <Loader2 size={13} className="shrink-0 animate-spin text-pine" />
+                ) : call.ok ? (
+                  <CheckCircle2 size={13} className="shrink-0 text-pine" />
+                ) : userEditLabel ? (
+                  <Pencil size={13} className="shrink-0 text-warn" />
+                ) : (
+                  <XCircle size={13} className="shrink-0 text-danger" />
+                )}
+                <span className="w-[112px] shrink-0 truncate font-mono font-medium text-ink sm:w-[132px]">
+                  {call.name}
+                </span>
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate',
+                    userEditLabel ? 'text-ink-soft' : 'font-mono text-ink-soft',
+                  )}
+                  title={userEditLabel ?? call.detail}
+                >
+                  {userEditLabel ?? call.detail}
+                </span>
+                <span className="w-12 shrink-0 text-right font-mono text-ink-soft/70">
+                  {call.duration}
+                </span>
+              </div>
+            )
+          })}
         </div>
       )}
     </div>
@@ -121,6 +145,23 @@ function InterruptCard({
 }) {
   const respondToInterrupt = useGenieStore((state) => state.respondToInterrupt)
   const isThinking = useGenieStore((state) => state.isThinking)
+  const cartLines = useCartStore((state) => state.lines)
+  const incrementCart = useCartStore((state) => state.increment)
+  const decrementCart = useCartStore((state) => state.decrement)
+  const removeCartLine = useCartStore((state) => state.removeLine)
+  const [cartEdited, setCartEdited] = useState(false)
+  const [updatingDishId, setUpdatingDishId] = useState<string | null>(null)
+  const cartTotal = cartLines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
+
+  const handleCartEdit = async (dishId: string, action: () => Promise<{ ok: boolean }>) => {
+    setUpdatingDishId(dishId)
+    try {
+      const res = await action()
+      if (res.ok) setCartEdited(true)
+    } finally {
+      setUpdatingDishId(null)
+    }
+  }
 
   const actionRequests = interrupts.flatMap((item) => item.action_requests ?? [])
   const reviewConfigs = interrupts.flatMap((item) => item.review_configs ?? [])
@@ -216,14 +257,102 @@ function InterruptCard({
 
                     {isOrderAction ? (
                       <p className="mt-1 leading-relaxed text-ink-soft">
-                        {isPlaceOrder
-                          ? 'Confirm to place the order shown above, or edit it in chat first.'
-                          : 'Confirm to cancel this order.'}
+                        {resolved
+                          ? isPlaceOrder
+                            ? 'Confirmation handled.'
+                            : 'Cancellation handled.'
+                          : isPlaceOrder
+                            ? 'Adjust quantities below, confirm to place, or edit in chat.'
+                            : 'Confirm to cancel this order.'}
                       </p>
                     ) : (
                       req.description && (
                         <p className="mt-1 leading-relaxed">{req.description}</p>
                       )
+                    )}
+
+                    {isPlaceOrder && !resolved && (
+                      <div className="mt-2.5 rounded-md border border-line bg-paper p-2.5">
+                        {cartLines.length === 0 ? (
+                          <p className="text-[11px] text-ink-soft">
+                            Your basket is empty. Cancel or ask Genie to add a dish.
+                          </p>
+                        ) : (
+                          <>
+                            <ul className="space-y-2">
+                              {cartLines.map((line) => {
+                                const busy = isThinking || updatingDishId === line.dishId
+                                return (
+                                  <li
+                                    key={line.dishId}
+                                    className="flex items-center justify-between gap-2 text-[11.5px]"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate font-medium text-ink">{line.name}</p>
+                                      <p className="text-[10.5px] text-ink-soft">
+                                        ₹{line.unitPrice} each
+                                      </p>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      <div className="inline-flex items-center rounded-md border border-line bg-card">
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          aria-label={`Decrease quantity of ${line.name}`}
+                                          onClick={() =>
+                                            void handleCartEdit(line.dishId, () =>
+                                              decrementCart(line.dishId),
+                                            )
+                                          }
+                                          className="flex size-6 items-center justify-center text-ink-soft hover:text-ink disabled:opacity-50"
+                                        >
+                                          <Minus size={11} />
+                                        </button>
+                                        <span className="min-w-[1.25rem] text-center font-mono text-[11px] text-ink">
+                                          {line.quantity}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          aria-label={`Increase quantity of ${line.name}`}
+                                          onClick={() =>
+                                            void handleCartEdit(line.dishId, () =>
+                                              incrementCart(line.dishId),
+                                            )
+                                          }
+                                          className="flex size-6 items-center justify-center text-ink-soft hover:text-ink disabled:opacity-50"
+                                        >
+                                          <Plus size={11} />
+                                        </button>
+                                      </div>
+                                      <span className="w-12 text-right font-mono text-[11px] font-medium text-ink">
+                                        ₹{line.unitPrice * line.quantity}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        aria-label={`Remove ${line.name}`}
+                                        onClick={() =>
+                                          void handleCartEdit(line.dishId, () =>
+                                            removeCartLine(line.dishId),
+                                          )
+                                        }
+                                        className="flex size-6 items-center justify-center rounded text-ink-soft hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+                                      >
+                                        <Trash2 size={11} />
+                                      </button>
+                                    </div>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                            <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-xs font-medium text-ink">
+                              <span>{cartEdited ? 'Updated total' : 'Total'}</span>
+                              <span className="font-mono">₹{cartTotal}</span>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     )}
 
                     {!isOrderAction &&
@@ -367,13 +496,27 @@ function InterruptCard({
                         {canApprove && (
                           <button
                             type="button"
-                            disabled={isThinking}
-                            onClick={() => submitSingleOrStage(index, { type: 'approve' })}
+                            disabled={
+                              isThinking ||
+                              updatingDishId !== null ||
+                              (isPlaceOrder && cartLines.length === 0)
+                            }
+                            onClick={() =>
+                              isPlaceOrder && cartEdited
+                                ? submitSingleOrStage(index, {
+                                    type: 'reject',
+                                    message:
+                                      'I updated my cart directly. Please call preview_order with the updated cart and ask me to confirm.',
+                                  })
+                                : submitSingleOrStage(index, { type: 'approve' })
+                            }
                             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-60"
                           >
                             <Check size={12} />
                             {isPlaceOrder
-                              ? 'Place order'
+                              ? cartEdited
+                                ? 'Refresh preview'
+                                : 'Place order'
                               : isCancelOrder
                                 ? 'Confirm cancel'
                                 : 'Approve'}

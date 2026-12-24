@@ -101,10 +101,22 @@ async def add_to_cart(session: AsyncSession, user: User, payload: CartItemAdd) -
         (await session.exec(select(CartItem).where(CartItem.user_id == user.id))).all()
     )
     if existing_rows and existing_rows[0].restaurant_id != dish.restaurant_id:
-        raise ConflictError(
-            "Your cart already has items from another restaurant. Clear your cart first.",
-            code="different_restaurant",
-        )
+        if payload.replace_cart:
+            await session.exec(delete(CartItem).where(CartItem.user_id == user.id))
+            existing_rows = []
+        else:
+            current = await get_cart(session, user)
+            label = (
+                f"{current.restaurant_name} ({current.restaurant_id})"
+                if current.restaurant_name
+                else existing_rows[0].restaurant_id
+            )
+            raise ConflictError(
+                f"Your cart already has {current.item_count} item(s) from {label} "
+                f"(₹{current.total_amount}). Ask the user before passing replace_cart=true "
+                "to replace it.",
+                code="different_restaurant",
+            )
 
     existing_item = next((row for row in existing_rows if row.dish_id == dish.id), None)
     if existing_item is not None:

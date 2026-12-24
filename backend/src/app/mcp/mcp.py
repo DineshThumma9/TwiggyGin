@@ -164,6 +164,15 @@ async def get_menu(
 async def add_to_cart(
     dish_id: Annotated[str, Field(description="Dish ID such as D0001.")],
     quantity: Annotated[int, Field(ge=1, le=50, description="Quantity to add.")] = 1,
+    replace_cart: Annotated[
+        bool,
+        Field(
+            description=(
+                "Set true ONLY after the user explicitly confirms replacing items from a "
+                "different restaurant."
+            )
+        ),
+    ] = False,
 ) -> CartRead:
     """Add a dish to the current user's cart.
 
@@ -174,7 +183,7 @@ async def add_to_cart(
         return await add_to_cart_service(
             session,
             user,
-            CartItemAdd(dish_id=dish_id, quantity=quantity),
+            CartItemAdd(dish_id=dish_id, quantity=quantity, replace_cart=replace_cart),
         )
 
 

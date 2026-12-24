@@ -1,5 +1,6 @@
 """Agent middleware stack for Genie."""
 
+import hashlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -103,6 +104,18 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
         self._detector = detector
         self.user_block_threshold = user_block_threshold
         self.tool_flag_threshold = tool_flag_threshold
+        self._clean_tool_hashes: set[str] = set()
+        self._clean_human_hashes: set[str] = set()
+
+    @staticmethod
+    def _text_hash(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _remember_clean(cache: set[str], key: str, max_size: int = 512) -> None:
+        if len(cache) >= max_size:
+            cache.clear()
+        cache.add(key)
 
     def _get_detector(self) -> Any | None:
         if self._detector is not None:
@@ -129,24 +142,30 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
             human_msg = updated[latest_human_idx]
             human_text = _extract_text(human_msg.content)
             if human_text:
-                result = detector.inspect(human_text, threshold=self.user_block_threshold)
-                if result.is_attack:
-                    logger.warning(
-                        "Blocked high-confidence prompt injection in user message (score=%.3f)",
-                        result.score,
-                    )
-                    return updated, True
-                if result.score >= self.tool_flag_threshold:
-                    logger.info(
-                        "Borderline prompt-injection score on user message (score=%.3f); allowing",
-                        result.score,
-                    )
+                hkey = self._text_hash(human_text)
+                if hkey not in self._clean_human_hashes:
+                    result = detector.inspect(human_text, threshold=self.user_block_threshold)
+                    if result.is_attack:
+                        logger.warning(
+                            "Blocked high-confidence prompt injection in user message (score=%.3f)",
+                            result.score,
+                        )
+                        return updated, True
+                    if result.score >= self.tool_flag_threshold:
+                        logger.info(
+                            "Borderline prompt-injection score on user message (score=%.3f); allowing",
+                            result.score,
+                        )
+                    self._remember_clean(self._clean_human_hashes, hkey)
 
         for idx, msg in enumerate(updated):
             if not isinstance(msg, ToolMessage) or (msg.name or "") not in UNTRUSTED_TOOL_NAMES:
                 continue
             tool_text = _extract_text(msg.content)
             if not tool_text or tool_text.startswith("<untrusted_data"):
+                continue
+            tkey = self._text_hash(tool_text)
+            if tkey in self._clean_tool_hashes:
                 continue
             result = detector.inspect(tool_text, threshold=self.tool_flag_threshold)
             if result.is_attack:
@@ -161,6 +180,8 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
                     "</untrusted_data>"
                 )
                 updated[idx] = msg.model_copy(update={"content": wrapped})
+            else:
+                self._remember_clean(self._clean_tool_hashes, tkey)
 
         return updated, False
 

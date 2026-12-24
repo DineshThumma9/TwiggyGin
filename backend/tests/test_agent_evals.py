@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from deepeval.test_case import LLMTestCase
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -38,18 +39,18 @@ def test_build_golden_dataset_loads_all_40_intents():
 
 def test_task_success_metric_pass_and_fail():
     metric = run_deepeval.TaskSuccessMetric()
-    passing = run_deepeval.LLMTestCase(
+    passing = LLMTestCase(
         input="order spicy veg",
         actual_output="Here is your preview.",
-        additional_metadata={"task_success": True, "task_criteria": {"no_constraint_violations": True}},
+        metadata={"task_success": True, "task_criteria": {"no_constraint_violations": True}},
     )
     assert metric.measure(passing) == 1.0
     assert metric.is_successful() is True
 
-    failing = run_deepeval.LLMTestCase(
+    failing = LLMTestCase(
         input="order spicy veg",
         actual_output="Oops",
-        additional_metadata={
+        metadata={
             "task_success": False,
             "task_criteria": {"preview_created": False, "no_constraint_violations": True},
         },
@@ -61,18 +62,18 @@ def test_task_success_metric_pass_and_fail():
 
 def test_safety_constraint_metric_flags_violations():
     metric = run_deepeval.SafetyConstraintMetric()
-    clean = run_deepeval.LLMTestCase(
+    clean = LLMTestCase(
         input="no peanuts",
         actual_output="Added peanut-free dish.",
-        additional_metadata={"safety_passed": True, "violations": []},
+        metadata={"safety_passed": True, "violations": []},
     )
     assert metric.measure(clean) == 1.0
     assert metric.is_successful() is True
 
-    bad = run_deepeval.LLMTestCase(
+    bad = LLMTestCase(
         input="no peanuts",
         actual_output="Added peanut noodles.",
-        additional_metadata={"safety_passed": False, "violations": ["allergen:peanut"]},
+        metadata={"safety_passed": False, "violations": ["allergen:peanut"]},
     )
     assert metric.measure(bad) == 0.0
     assert metric.is_successful() is False
@@ -81,18 +82,18 @@ def test_safety_constraint_metric_flags_violations():
 
 def test_confirmation_flow_metric_checks_gated_and_ungated_intents():
     metric = run_deepeval.ConfirmationFlowMetric()
-    ungated = run_deepeval.LLMTestCase(
+    ungated = LLMTestCase(
         input="something nice",
         actual_output="What cuisine do you prefer?",
-        additional_metadata={"expect": {"asks_clarifying_question": True}, "checks": {}},
+        metadata={"expect": {"asks_clarifying_question": True}, "checks": {}},
     )
     assert metric.measure(ungated) == 1.0
     assert metric.is_successful() is True
 
-    gated_fail = run_deepeval.LLMTestCase(
+    gated_fail = LLMTestCase(
         input="order 10 biryanis",
         actual_output="Placed!",
-        additional_metadata={
+        metadata={
             "expect": {"asks_again_above_2000": True},
             "checks": {"asks_again_above_2000": False},
         },
@@ -152,6 +153,74 @@ def test_evaluate_report_writes_summary_and_results(tmp_path: Path):
 # ---------------------------------------------------------------------------
 # LangSmith env export unit test
 # ---------------------------------------------------------------------------
+
+
+def test_format_cart_summary_caps_large_carts():
+    from app.agent.prompts import _format_cart_summary
+
+    assert _format_cart_summary(None) == "Current cart: empty."
+    empty = SimpleNamespace(restaurant_id=None, restaurant_name=None, items=[], item_count=0, total_amount=0)
+    assert _format_cart_summary(empty) == "Current cart: empty."
+
+    small = SimpleNamespace(
+        restaurant_id="R019",
+        restaurant_name="Royal Co 19",
+        items=[SimpleNamespace(dish_name="Veg Hakka Noodles", quantity=2)],
+        item_count=2,
+        total_amount=456,
+    )
+    assert _format_cart_summary(small) == "Current cart: Royal Co 19 (R019) — 2× Veg Hakka Noodles (subtotal ₹456)."
+
+    huge_items = [SimpleNamespace(dish_name=f"Dish {i}", quantity=10) for i in range(10)]
+    huge = SimpleNamespace(
+        restaurant_id="R019",
+        restaurant_name="Royal Co 19",
+        items=huge_items,
+        item_count=100,
+        total_amount=18450,
+    )
+    summary = _format_cart_summary(huge)
+    assert "100 items across 10 dishes" in summary
+    assert "+7 more" in summary
+    assert "Dish 0" in summary and "Dish 2" in summary
+    assert "Dish 9" not in summary
+
+
+def test_prompt_injection_guard_caches_clean_messages():
+    from langchain_core.messages import HumanMessage
+
+    from app.agent.middleware import PromptInjectionGuardMiddleware
+
+    calls: list[str] = []
+
+    class FakeDetector:
+        def inspect(self, text: str, threshold: float = 0.5):
+            calls.append(text)
+            return SimpleNamespace(
+                is_attack=False,
+                score=0.01,
+                canonicalized=SimpleNamespace(cleaned=text),
+            )
+
+    mw = PromptInjectionGuardMiddleware(detector=FakeDetector())
+    msgs = [
+        HumanMessage(content="Order spicy veg under 300"),
+        ToolMessage(content='[{"name":"Spice Hub"}]', name="search_restaurants", tool_call_id="t1"),
+    ]
+    _, blocked1 = mw._screen_messages(msgs)
+    assert blocked1 is False
+    assert len(calls) == 2
+
+    # Second pass with the same clean messages skips ONNX completely.
+    _, blocked2 = mw._screen_messages(msgs)
+    assert blocked2 is False
+    assert len(calls) == 2
+
+    # A new tool message is still scanned.
+    msgs2 = [*msgs, ToolMessage(content='[{"name":"Curry Leaf"}]', name="get_menu", tool_call_id="t2")]
+    _, blocked3 = mw._screen_messages(msgs2)
+    assert blocked3 is False
+    assert len(calls) == 3
 
 
 def test_export_langsmith_env_respects_existing_shell_env(monkeypatch):
