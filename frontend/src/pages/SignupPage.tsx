@@ -19,6 +19,7 @@ import {
 } from '@/lib/auth-validation'
 import { handleAppLinkClick, navigate } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth-store'
+import { cityOptions as catalogCityOptions } from '@/stores/catalog-store'
 import {
   allergenOptions,
   dietOptions,
@@ -27,9 +28,7 @@ import {
 import type { Allergen, DietType } from '@/api/schemas/common'
 import { cn } from '@/lib/utils'
 
-const cityOptions = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'].map(
-  (city) => ({ value: city, label: city }),
-)
+const cityOptions = catalogCityOptions.map((city) => ({ value: city, label: city }))
 
 type SignupStep = 'account' | 'preferences'
 

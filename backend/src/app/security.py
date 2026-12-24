@@ -28,6 +28,16 @@ def create_access_token(user_id: UUID) -> str:
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
+def extract_bearer_token(auth_header: str | None) -> str:
+    header = (auth_header or "").strip()
+    if not header:
+        raise UnauthorizedError("Missing bearer token.")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise UnauthorizedError("Missing bearer token.")
+    return token.strip()
+
+
 def decode_access_token(token: str) -> UUID:
     try:
         payload = jwt.decode(

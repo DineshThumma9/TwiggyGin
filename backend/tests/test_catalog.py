@@ -179,3 +179,67 @@ async def test_dishes_search_matches_dish_restaurant_and_cuisine(wired_app, sess
         # Closed restaurant dishes are excluded by default (open_only=True)
         biryani = await client.get("/api/dishes", params={"city": "Bengaluru", "q": "biryani"})
         assert biryani.json() == []
+
+
+async def test_search_restaurants_combines_dish_name_diet_and_price_on_same_row(wired_app, session):
+    r_mixed = await persist(
+        session,
+        make_restaurant(
+            id="R101",
+            name="Royal Kitchen",
+            city="Bengaluru",
+            cuisine="North Indian",
+            rating=4.5,
+            is_open=True,
+        ),
+    )
+    r_match = await persist(
+        session,
+        make_restaurant(
+            id="R102",
+            name="Green Bowl",
+            city="Bengaluru",
+            cuisine="South Indian",
+            rating=4.3,
+            is_open=True,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D101",
+            restaurant_id=r_mixed.id,
+            name="Chicken Biryani",
+            veg_type=VegType.NONVEG,
+            price=400,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D102",
+            restaurant_id=r_mixed.id,
+            name="Papad",
+            veg_type=VegType.VEG,
+            price=50,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D103",
+            restaurant_id=r_match.id,
+            name="Veg Biryani",
+            veg_type=VegType.VEG,
+            price=180,
+        ),
+    )
+
+    transport = httpx.ASGITransport(app=wired_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(
+            "/api/restaurants",
+            params={"city": "Bengaluru", "q": "biryani", "diet": "veg", "max_price": 200},
+        )
+        assert resp.status_code == 200
+        assert [r["id"] for r in resp.json()] == ["R102"]

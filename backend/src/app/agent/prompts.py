@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from app.agent.security import strip_invisible_and_normalize
 from app.models import User
 
 
@@ -57,9 +58,11 @@ Known user profile (already known — do NOT ask the user for these unless they 
 
 
 def _format_memories(memories: list[str]) -> str:
-    if not memories:
+    cleaned = [strip_invisible_and_normalize(item).strip() for item in memories]
+    cleaned = [item for item in cleaned if item]
+    if not cleaned:
         return ""
-    lines = "\n".join(f"- {item}" for item in memories)
+    lines = "\n".join(f"- {item}" for item in cleaned)
     return f"""
 Saved soft preferences (SQL profile rules always win):
 {lines}"""

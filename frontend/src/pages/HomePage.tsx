@@ -27,6 +27,7 @@ import {
 import { cartCount, useCartStore } from '@/stores/cart-store'
 import { useProfileStore } from '@/stores/profile-store'
 import { useUiStore } from '@/stores/ui-store'
+import { addDishWithToast } from '@/lib/cart-actions'
 import { formatRupees } from '@/lib/utils'
 
 export function HomePage() {
@@ -50,7 +51,6 @@ export function HomePage() {
   const fetchRestaurants = useCatalogStore((state) => state.fetchRestaurants)
 
   const lines = useCartStore((state) => state.lines)
-  const addDish = useCartStore((state) => state.addDish)
   const increment = useCartStore((state) => state.increment)
   const decrement = useCartStore((state) => state.decrement)
   const totalItems = cartCount(lines)
@@ -96,18 +96,7 @@ export function HomePage() {
   }
 
   const handleAdd = async (dish: CatalogDish) => {
-    const otherRestaurant =
-      lines.length > 0 && lines[0].restaurantId !== dish.restaurant_id
-    const result = await addDish(dish, 1)
-    if (!result.ok) {
-      showToast(result.error ?? 'Could not add dish')
-      return
-    }
-    showToast(
-      otherRestaurant && !lines.some((line) => line.itemId)
-        ? `Started a new basket at ${dish.restaurant_name}`
-        : `${dish.name} added to cart`,
-    )
+    await addDishWithToast(dish, 1)
   }
 
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {

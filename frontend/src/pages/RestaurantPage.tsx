@@ -15,6 +15,7 @@ import { getMenu } from '@/api/endpoints/catalog'
 import type { CatalogDish, Dish, MenuResponse } from '@/api/schemas/catalog'
 import { FoodImage } from '@/components/food/FoodImage'
 import { VegTypeMark } from '@/components/food/VegTypeMark'
+import { addDishWithToast } from '@/lib/cart-actions'
 import { formatRupees } from '@/lib/utils'
 import { useCartStore } from '@/stores/cart-store'
 import { useUiStore } from '@/stores/ui-store'
@@ -37,7 +38,6 @@ export function RestaurantPage() {
   const showToast = useUiStore((state) => state.showToast)
 
   const lines = useCartStore((state) => state.lines)
-  const addDish = useCartStore((state) => state.addDish)
   const increment = useCartStore((state) => state.increment)
   const decrement = useCartStore((state) => state.decrement)
 
@@ -96,13 +96,7 @@ export function RestaurantPage() {
 
   const handleAdd = async (dish: Dish) => {
     if (!menuData) return
-    const catalogDish = dishToCatalogDish(dish, menuData.restaurant)
-    const result = await addDish(catalogDish, 1)
-    if (!result.ok) {
-      showToast(result.error ?? 'Could not add dish')
-      return
-    }
-    showToast(`${dish.name} added to cart`)
+    await addDishWithToast(dishToCatalogDish(dish, menuData.restaurant), 1)
   }
 
   if (loading) {

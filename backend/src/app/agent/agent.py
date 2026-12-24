@@ -11,11 +11,12 @@ from typing import Any
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from langchain.agents import create_agent
-from langchain.mcp import MCPAdapter
+from langchain.mcp import as_langchain_tool
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
     HumanMessage,
+    SystemMessage,
     ToolMessage,
 )
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -27,8 +28,8 @@ from app.agent.models import _get_model
 from app.agent.prompts import (
     _format_user_context,
     _get_prompt,
-    create_structured_prompt,
 )
+from app.agent.security import strip_invisible_and_normalize, wrap_untrusted_data
 from app.config import settings
 from app.db import async_session_factory
 from app.models import User
@@ -51,6 +52,10 @@ def _memory_namespaces(user_id: str) -> tuple[str, str, str]:
     return ("users", user_id, "preferences")
 
 
+_MAX_PREF_KEY_LEN = 64
+_MAX_PREF_VALUE_LEN = 200
+
+
 @tool
 async def remember_preference(
     key: str,
@@ -61,9 +66,20 @@ async def remember_preference(
     if runtime.store is None:
         return "Memory store is not available."
 
+    clean_key = strip_invisible_and_normalize(key).strip().lower()
+    clean_value = strip_invisible_and_normalize(value).strip()
+    if not clean_key:
+        return "Preference key cannot be empty."
+    if not clean_value:
+        return "Preference value cannot be empty."
+    if len(clean_key) > _MAX_PREF_KEY_LEN:
+        return f"Preference key must be at most {_MAX_PREF_KEY_LEN} characters."
+    if len(clean_value) > _MAX_PREF_VALUE_LEN:
+        return f"Preference value must be at most {_MAX_PREF_VALUE_LEN} characters."
+
     ns = _memory_namespaces(runtime.context.user_id)
-    await runtime.store.aput(ns, key.strip().lower(), {"value": value.strip()})
-    return f"Saved preference '{key}': '{value}'"
+    await runtime.store.aput(ns, clean_key, {"value": clean_value})
+    return f"Saved preference '{clean_key}': '{clean_value}'"
 
 
 @tool
@@ -241,17 +257,20 @@ def _synthesis_transcript(messages: list[Any]) -> str:
     lines: list[str] = []
     for msg in messages[-18:]:
         if isinstance(msg, HumanMessage):
-            lines.append(f"User: {_extract_text(msg.content)}")
+            lines.append(f"User: {strip_invisible_and_normalize(_extract_text(msg.content))}")
         elif isinstance(msg, AIMessage):
-            content = _extract_text(msg.content).strip()
+            content = strip_invisible_and_normalize(_extract_text(msg.content)).strip()
             if content and not _LIMIT_MESSAGE_RE.search(content):
                 lines.append(f"Assistant: {content[:1500]}")
             if msg.tool_calls:
                 names = ", ".join(str(tc.get("name", "tool")) for tc in msg.tool_calls)
                 lines.append(f"Assistant called tools: {names}")
         elif isinstance(msg, ToolMessage):
-            content = _extract_text(msg.content).strip() or "[]"
-            lines.append(f"Tool[{msg.name or 'tool'}]: {content[:2500]}")
+            content = strip_invisible_and_normalize(_extract_text(msg.content)).strip() or "[]"
+            snippet = content[:2500]
+            if not snippet.startswith("<untrusted_data"):
+                snippet = wrap_untrusted_data(snippet)
+            lines.append(f"Tool[{msg.name or 'tool'}]: {snippet}")
     return "\n".join(lines)
 
 logger = logging.getLogger("app.agent")
@@ -279,6 +298,16 @@ async def agent_lifespan() -> AsyncGenerator[tuple[AsyncPostgresSaver, AsyncPost
             logger.info("Closing Genie Postgres checkpointer + store")
 
 
+_cached_mcp_tools: list[Any] | None = None
+
+
+async def _load_mcp_tools(client: Client) -> list[Any]:
+    global _cached_mcp_tools
+    if _cached_mcp_tools is None:
+        _cached_mcp_tools = list(await client.list_tools())
+    return [await as_langchain_tool(tool, client) for tool in _cached_mcp_tools]
+
+
 @asynccontextmanager
 async def compiled_agent(
     token: str,
@@ -299,7 +328,7 @@ async def compiled_agent(
             active_user = await get_user_by_id(session, user_id)
 
     async with AsyncExitStack() as stack:
-        adapter = await stack.enter_async_context(MCPAdapter(Client(transport)))
+        client = await stack.enter_async_context(Client(transport))
         active_checkpointer = checkpointer
         if active_checkpointer is None:
             active_checkpointer = await stack.enter_async_context(
@@ -319,7 +348,7 @@ async def compiled_agent(
                 return await get_cart(session, active_user)
 
         tools, items, cart = await asyncio.gather(
-            adapter.list_tools(),
+            _load_mcp_tools(client),
             active_store.asearch(_memory_namespaces(str(active_user.id)), limit=20),
             _load_cart(),
         )
@@ -370,6 +399,8 @@ async def stream_agent_events(
     tool_starts: dict[str, float] = {}
     tool_names: dict[str, str] = {}
     usage_records: dict[str, dict[str, Any]] = {}
+    usage_turn_index = 0
+    saw_chunk_in_turn = False
     visible_reply_parts: list[str] = []
     saw_interrupt = False
 
@@ -395,7 +426,8 @@ async def stream_agent_events(
                 chunk, _metadata = data
                 if not isinstance(chunk, AIMessageChunk):
                     continue
-                _record_usage(usage_records, chunk, f"chunk-{len(usage_records)}")
+                saw_chunk_in_turn = True
+                _record_usage(usage_records, chunk, f"call-{usage_turn_index}")
                 text = _extract_text(chunk.content)
                 if text:
                     visible_reply_parts.append(text)
@@ -423,7 +455,10 @@ async def stream_agent_events(
                         messages = [messages]
                     for msg in messages:
                         if isinstance(msg, (AIMessage, AIMessageChunk)):
-                            _record_usage(usage_records, msg, f"update-{len(usage_records)}")
+                            _record_usage(usage_records, msg, f"call-{usage_turn_index}")
+                            if saw_chunk_in_turn or _extract_usage(msg):
+                                usage_turn_index += 1
+                                saw_chunk_in_turn = False
                         if isinstance(msg, AIMessage) and msg.tool_calls:
                             for tc in msg.tool_calls:
                                 call_id = str(tc.get("id") or tc.get("name", "tool"))
@@ -496,29 +531,32 @@ async def stream_agent_events(
             or bool(_PLANNING_ENDING_RE.search(effective_reply))
         )
         if needs_synthesis and not saw_interrupt:
-            transcript = _synthesis_transcript(state_messages)
-            last_user = next(
-                (
-                    _extract_text(msg.content)
-                    for msg in reversed(state_messages)
-                    if isinstance(msg, HumanMessage)
-                ),
-                message or "",
+            transcript = strip_invisible_and_normalize(_synthesis_transcript(state_messages))
+            last_user = strip_invisible_and_normalize(
+                next(
+                    (
+                        _extract_text(msg.content)
+                        for msg in reversed(state_messages)
+                        if isinstance(msg, HumanMessage)
+                    ),
+                    message or "",
+                )
             )
+            partial_reply = strip_invisible_and_normalize(visible_reply[-2000:])
             synthesis_request = (
                 f"User profile (hard constraints):\n{_format_user_context(user).strip() if user is not None else '(see transcript)'}\n\n"
                 f"User's latest message:\n{last_user}\n\n"
                 f"Conversation and tool results:\n{transcript[:14000]}\n\n"
-                f"Partial user-visible reply (may be incomplete):\n{visible_reply[-2000:] or '(empty)'}\n\n"
+                f"Partial user-visible reply (may be incomplete):\n{partial_reply or '(empty)'}\n\n"
                 "Write the final user-facing answer now."
             )
             try:
-                structured_synthesis_prompt = create_structured_prompt(
-                    _SYNTHESIS_SYSTEM_PROMPT, synthesis_request
-                )
                 synthesis_model = _get_model().with_retry(stop_after_attempt=2)
                 response = await synthesis_model.ainvoke(
-                    [HumanMessage(content=structured_synthesis_prompt)]
+                    [
+                        SystemMessage(content=_SYNTHESIS_SYSTEM_PROMPT),
+                        HumanMessage(content=synthesis_request),
+                    ]
                 )
                 _record_usage(usage_records, response, "synthesis")
                 synthesized = _extract_text(getattr(response, "content", "")).strip()

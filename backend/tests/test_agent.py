@@ -410,3 +410,177 @@ def test_get_model_caches_client_instances(monkeypatch):
     assert other is not first
     assert calls == ["test-model", "other-model"]
     models_module._build_model.cache_clear()
+
+
+async def test_remember_and_forget_preference_tools():
+    saved: dict[tuple[tuple[str, str, str], str], dict] = {}
+
+    class FakeStore:
+        async def aput(self, ns, key, value):
+            saved[(ns, key)] = value
+
+        async def adelete(self, ns, key):
+            saved.pop((ns, key), None)
+
+    ctx = agent_module.AgentContext(user_id="user-42")
+    runtime = SimpleNamespace(store=FakeStore(), context=ctx)
+    no_store_runtime = SimpleNamespace(store=None, context=ctx)
+
+    msg = await agent_module.remember_preference.coroutine(
+        key=" Spice_Level ",
+        value=" extra spicy ",
+        runtime=runtime,
+    )
+    assert "Saved preference" in msg
+    assert saved[(agent_module._memory_namespaces("user-42"), "spice_level")] == {
+        "value": "extra spicy"
+    }
+
+    del_msg = await agent_module.forget_preference.coroutine(
+        key=" Spice_Level ",
+        runtime=runtime,
+    )
+    assert "Forgot preference" in del_msg
+    assert saved == {}
+
+    assert (
+        await agent_module.remember_preference.coroutine(
+            key="spice", value="mild", runtime=no_store_runtime
+        )
+        == "Memory store is not available."
+    )
+    assert (
+        await agent_module.forget_preference.coroutine(
+            key="spice", runtime=no_store_runtime
+        )
+        == "Memory store is not available."
+    )
+
+
+async def test_stream_agent_events_triggers_fallback_synthesis_on_planning_ending(monkeypatch):
+    synthesis_calls: list[list] = []
+
+    class FakeAgent:
+        async def astream(self, agent_input, config, stream_mode, context=None):
+            yield ("messages", (AIMessageChunk(content="Let me check other options."), {}))
+
+        async def aget_state(self, config):
+            return SimpleNamespace(
+                values={
+                    "messages": [
+                        HumanMessage(content="Order paneer biryani"),
+                        AIMessage(content="Let me check other options."),
+                        ToolMessage(
+                            content="[]",
+                            name="search_restaurants",
+                            tool_call_id="tc-1",
+                        ),
+                    ]
+                }
+            )
+
+    class FakeSynthesisModel:
+        def with_retry(self, **_kwargs):
+            return self
+
+        async def ainvoke(self, messages):
+            synthesis_calls.append(messages)
+            return AIMessage(
+                content="No matching biryani was found in your city.",
+                usage_metadata={"input_tokens": 50, "output_tokens": 10, "total_tokens": 60},
+            )
+
+    @asynccontextmanager
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+        yield FakeAgent()
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-3")
+    monkeypatch.setattr(agent_module, "_get_model", lambda *args, **kwargs: FakeSynthesisModel())
+
+    events = [
+        event
+        async for event in agent_module.stream_agent_events(
+            token="tok-3",
+            scoped_thread_id="user-3:t-3",
+            public_thread_id="t-3",
+            message="Order paneer biryani",
+        )
+    ]
+
+    assert len(synthesis_calls) == 1
+    assert [name for name, _ in events] == ["meta", "token", "token", "done"]
+    assert events[1][1] == {"text": "Let me check other options."}
+    assert events[2][1] == {"text": "\n\nNo matching biryani was found in your city."}
+    assert events[3][1]["usage"]["total_tokens"] == 60
+
+
+async def test_stream_agent_events_deduplicates_usage_without_msg_id(monkeypatch):
+    class FakeAgent:
+        async def astream(self, agent_input, config, stream_mode, context=None):
+            # Two streaming chunks without msg.id for the same LLM call
+            yield (
+                "messages",
+                (
+                    AIMessageChunk(
+                        content="Hi ",
+                        id=None,
+                        usage_metadata={"input_tokens": 10, "output_tokens": 2, "total_tokens": 12},
+                    ),
+                    {},
+                ),
+            )
+            yield (
+                "messages",
+                (
+                    AIMessageChunk(
+                        content="there",
+                        id=None,
+                        usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+                    ),
+                    {},
+                ),
+            )
+            # Final AIMessage update without id for that same LLM call
+            yield (
+                "updates",
+                {
+                    "model": {
+                        "messages": [
+                            AIMessage(
+                                content="Hi there",
+                                id=None,
+                                usage_metadata={
+                                    "input_tokens": 10,
+                                    "output_tokens": 5,
+                                    "total_tokens": 15,
+                                },
+                            )
+                        ]
+                    }
+                },
+            )
+
+    @asynccontextmanager
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+        yield FakeAgent()
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-4")
+
+    events = [
+        event
+        async for event in agent_module.stream_agent_events(
+            token="tok-4",
+            scoped_thread_id="user-4:t-4",
+            public_thread_id="t-4",
+            message="Hello",
+        )
+    ]
+
+    done_payload = events[-1][1]
+    assert done_payload["usage"]["input_tokens"] == 10
+    assert done_payload["usage"]["output_tokens"] == 5
+    assert done_payload["usage"]["total_tokens"] == 15
+
+

@@ -1,6 +1,7 @@
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar, Token
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -22,7 +23,7 @@ from app.schemas import (
     PlaceOrderRequest,
     RestaurantRead,
 )
-from app.security import decode_access_token
+from app.security import decode_access_token, extract_bearer_token
 from app.services import (
     add_to_cart as add_to_cart_service,
     cancel_order as cancel_order_service,
@@ -37,21 +38,28 @@ from app.services import (
 
 mcp = FastMCP(name="Twiggy Genie MCP")
 logger = logging.getLogger("app.mcp")
+_authenticated_user_id: ContextVar[UUID | None] = ContextVar(
+    "mcp_authenticated_user_id", default=None
+)
+
+
+def set_authenticated_user_id(user_id: UUID) -> Token[UUID | None]:
+    return _authenticated_user_id.set(user_id)
+
+
+def reset_authenticated_user_id(token: Token[UUID | None]) -> None:
+    _authenticated_user_id.reset(token)
 
 
 def _extract_bearer_token() -> str:
-    auth_header = get_http_headers(include={"authorization"}).get("authorization", "").strip()
-    if not auth_header:
-        raise UnauthorizedError("Missing Authorization header.")
-    scheme, _, token = auth_header.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise UnauthorizedError("Authorization header must use Bearer <token>.")
-    return token.strip()
+    return extract_bearer_token(get_http_headers(include={"authorization"}).get("authorization"))
 
 
 async def resolve_user(session: AsyncSession) -> User:
-    token = _extract_bearer_token()
-    user_id = decode_access_token(token)
+    user_id = _authenticated_user_id.get()
+    if user_id is None:
+        token = _extract_bearer_token()
+        user_id = decode_access_token(token)
     return await get_user_by_id(session, user_id)
 
 

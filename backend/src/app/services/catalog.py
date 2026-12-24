@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from typing import Any, TypeVar
+
 from sqlalchemy import String, cast, func, not_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -6,13 +9,29 @@ from app.exceptions import NotFoundError
 from app.models import DietType, Dish, Restaurant, User, VegType, normalize_allergens
 from app.schemas import CatalogDishRead, DishRead, MenuResponse, RestaurantRead
 from app.services.guardrails import (
-    check_diet_allowed,
     estimate_eta_mins,
     estimate_travel_mins,
-    find_allergen_conflicts,
     haversine_km,
     resolve_city_coords,
 )
+
+_T = TypeVar("_T")
+
+
+def _filter_sort_paginate_by_eta(
+    items: list[_T],
+    *,
+    max_eta_mins: int | None,
+    sort_key: Callable[[_T], tuple[Any, ...]],
+    offset: int,
+    limit: int,
+) -> list[_T]:
+    if max_eta_mins is not None:
+        items = [
+            item for item in items if item.eta_mins is not None and item.eta_mins <= max_eta_mins
+        ]
+    items.sort(key=sort_key)
+    return items[offset : offset + limit]
 
 
 def _allergen_contains(allergen: str):
@@ -99,30 +118,39 @@ async def search_restaurants(
         stmt = stmt.where(func.lower(Restaurant.city) == effective_city.strip().lower())
     if cuisine:
         stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
+    dish_conditions = []
+    if max_price is not None:
+        dish_conditions.append(Dish.price <= max_price)
+    if diet is not None:
+        dish_conditions.extend(_diet_conditions(diet))
+
     if query:
         pattern = f"%{query.strip().lower()}%"
-        dish_name_stmt = select(Dish.restaurant_id).where(func.lower(Dish.name).like(pattern))
-        stmt = stmt.where(
+        # Keep dish name, diet, and max_price on the same Dish row.
+        matching_dish_stmt = select(Dish.restaurant_id).where(
+            func.lower(Dish.name).like(pattern), *dish_conditions
+        )
+        name_or_cuisine = (
             func.lower(Restaurant.name).like(pattern)
             | func.lower(Restaurant.cuisine).like(pattern)
-            | Restaurant.id.in_(dish_name_stmt)
         )
+        if dish_conditions:
+            any_dish_stmt = select(Dish.restaurant_id).where(*dish_conditions)
+            stmt = stmt.where(
+                (name_or_cuisine & Restaurant.id.in_(any_dish_stmt))
+                | Restaurant.id.in_(matching_dish_stmt)
+            )
+        else:
+            stmt = stmt.where(name_or_cuisine | Restaurant.id.in_(matching_dish_stmt))
+    elif dish_conditions:
+        dish_stmt = select(Dish.restaurant_id).where(*dish_conditions)
+        stmt = stmt.where(Restaurant.id.in_(dish_stmt))
     if min_rating is not None:
         stmt = stmt.where(Restaurant.rating >= min_rating)
     if max_price_band is not None:
         stmt = stmt.where(Restaurant.price_band <= max_price_band)
     if open_only:
         stmt = stmt.where(Restaurant.is_open.is_(True))
-
-    # Push dish-level criteria into SQL as a restaurant-id subquery.
-    if diet is not None or max_price is not None:
-        dish_stmt = select(Dish.restaurant_id)
-        if max_price is not None:
-            dish_stmt = dish_stmt.where(Dish.price <= max_price)
-        if diet is not None:
-            for condition in _diet_conditions(diet):
-                dish_stmt = dish_stmt.where(condition)
-        stmt = stmt.where(Restaurant.id.in_(dish_stmt))
 
     # ETA depends on user coordinates, so only compute it in Python when the
     # caller actually filters or sorts by it. Otherwise sort and paginate in SQL.
@@ -135,22 +163,22 @@ async def search_restaurants(
             _build_restaurant_read(r, user=user, min_prep_minutes=min_prep_map.get(r.id))
             for r in restaurants
         ]
-        if max_eta_mins is not None:
-            items = [
-                item for item in items if item.eta_mins is not None and item.eta_mins <= max_eta_mins
-            ]
         if sort_by == "eta":
-            items.sort(
-                key=lambda item: (
-                    item.eta_mins if item.eta_mins is not None else 10_000,
-                    -item.rating,
-                )
+            sort_key = lambda item: (
+                item.eta_mins if item.eta_mins is not None else 10_000,
+                -item.rating,
             )
         elif sort_by == "price_band":
-            items.sort(key=lambda item: (item.price_band, -item.rating))
+            sort_key = lambda item: (item.price_band, -item.rating)
         else:
-            items.sort(key=lambda item: (-item.rating, item.name))
-        return items[offset : offset + limit]
+            sort_key = lambda item: (-item.rating, item.name)
+        return _filter_sort_paginate_by_eta(
+            items,
+            max_eta_mins=max_eta_mins,
+            sort_key=sort_key,
+            offset=offset,
+            limit=limit,
+        )
 
     if sort_by == "price_band":
         stmt = stmt.order_by(Restaurant.price_band, Restaurant.rating.desc(), Restaurant.id)
@@ -211,32 +239,32 @@ async def get_menu(
         stmt = stmt.where(Dish.spice_level <= max_spice)
     if query:
         stmt = stmt.where(func.lower(Dish.name).like(f"%{query.strip().lower()}%"))
+    if diet is not None:
+        for condition in _diet_conditions(diet):
+            stmt = stmt.where(condition)
+    for allergen in normalize_allergens(exclude_allergens):
+        stmt = stmt.where(not_(_allergen_contains(allergen)))
 
     dishes = list((await session.exec(stmt.order_by(Dish.price, Dish.name))).all())
-    blocked_allergens = normalize_allergens(exclude_allergens)
 
-    filtered: list[DishRead] = []
-    for dish in dishes:
-        if diet is not None and not check_diet_allowed(diet, dish):
-            continue
-        if blocked_allergens and find_allergen_conflicts(blocked_allergens, dish.allergens):
-            continue
-        eta_mins = estimate_eta_mins(user, restaurant, dish.prep_minutes) if user is not None else None
-        filtered.append(
-            DishRead(
-                id=dish.id,
-                restaurant_id=dish.restaurant_id,
-                name=dish.name,
-                veg_type=dish.veg_type,
-                jain_friendly=dish.jain_friendly,
-                spice_level=dish.spice_level,
-                allergens=dish.allergens,
-                price=dish.price,
-                prep_minutes=dish.prep_minutes,
-                rating=dish.rating,
-                eta_mins=eta_mins,
-            )
+    filtered = [
+        DishRead(
+            id=dish.id,
+            restaurant_id=dish.restaurant_id,
+            name=dish.name,
+            veg_type=dish.veg_type,
+            jain_friendly=dish.jain_friendly,
+            spice_level=dish.spice_level,
+            allergens=dish.allergens,
+            price=dish.price,
+            prep_minutes=dish.prep_minutes,
+            rating=dish.rating,
+            eta_mins=estimate_eta_mins(user, restaurant, dish.prep_minutes)
+            if user is not None
+            else None,
         )
+        for dish in dishes
+    ]
 
     min_prep = min((d.prep_minutes for d in dishes), default=None)
     return MenuResponse(
@@ -330,24 +358,22 @@ async def search_dishes(
     if max_eta_mins is not None or sort_by == "eta":
         rows = list((await session.exec(stmt)).all())
         items = [to_read(dish, restaurant) for dish, restaurant in rows]
-        if max_eta_mins is not None:
-            items = [
-                item
-                for item in items
-                if item.eta_mins is not None and item.eta_mins <= max_eta_mins
-            ]
         if sort_by == "eta":
-            items.sort(
-                key=lambda item: (
-                    item.eta_mins if item.eta_mins is not None else 10_000,
-                    -item.rating,
-                )
+            sort_key = lambda item: (
+                item.eta_mins if item.eta_mins is not None else 10_000,
+                -item.rating,
             )
         elif sort_by == "price":
-            items.sort(key=lambda item: (item.price, -item.rating, item.name))
+            sort_key = lambda item: (item.price, -item.rating, item.name)
         else:
-            items.sort(key=lambda item: (-item.rating, item.price, item.name))
-        return items[offset : offset + limit]
+            sort_key = lambda item: (-item.rating, item.price, item.name)
+        return _filter_sort_paginate_by_eta(
+            items,
+            max_eta_mins=max_eta_mins,
+            sort_key=sort_key,
+            offset=offset,
+            limit=limit,
+        )
 
     if sort_by == "price":
         stmt = stmt.order_by(Dish.price, Dish.rating.desc(), Dish.name, Dish.id)

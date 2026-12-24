@@ -16,6 +16,7 @@ import { FoodImage } from '@/components/food/FoodImage'
 import { VegTypeMark } from '@/components/food/VegTypeMark'
 import type { OrderStatus } from '@/api/schemas/common'
 import type { CatalogDish } from '@/api/schemas/catalog'
+import { addDishWithToast } from '@/lib/cart-actions'
 import { pickDishesForProfile } from '@/lib/dish-picks'
 import { useCartStore, type Order } from '@/stores/cart-store'
 import { dietOptions, useProfileStore } from '@/stores/profile-store'
@@ -302,8 +303,7 @@ export function OrdersPage() {
   const canReorder = latestItems.length > 0 && latest?.status !== 'CANCELLED'
 
   const handleQuickAdd = async (dish: CatalogDish) => {
-    const result = await addDish(dish, 1)
-    showToast(result.ok ? `${dish.name} added to cart` : (result.error ?? 'Could not add dish'))
+    await addDishWithToast(dish, 1)
   }
 
   const handleReorder = async () => {

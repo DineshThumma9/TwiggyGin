@@ -1,4 +1,7 @@
 from enum import StrEnum
+from typing import Annotated
+
+from pydantic import AfterValidator, BeforeValidator
 
 
 class DietType(StrEnum):
@@ -74,3 +77,18 @@ def normalize_allergens(values: list[str] | None) -> list[str]:
             seen.add(canonical)
             normalized.append(canonical)
     return normalized
+
+
+def _normalize_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1]:
+        raise ValueError("Invalid email address")
+    return cleaned
+
+
+NormalizedEmail = Annotated[str, AfterValidator(_normalize_email)]
+CleanAllergens = Annotated[list[str], BeforeValidator(normalize_allergens)]
+OptionalCleanAllergens = Annotated[
+    list[str] | None,
+    BeforeValidator(lambda v: None if v is None else normalize_allergens(v)),
+]

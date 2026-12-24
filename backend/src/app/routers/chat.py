@@ -7,17 +7,16 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import HTTPAuthorizationCredentials
 
 from app.agent import stream_agent_events
-from app.deps import get_current_user
+from app.deps import _bearer_scheme, get_current_user
 from app.exceptions import BadRequestError, UnauthorizedError
 from app.models import User
 from app.schemas import ChatStreamRequest
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = logging.getLogger("app.chat")
-_bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def _format_sse(event: str, data: dict[str, Any]) -> str:
