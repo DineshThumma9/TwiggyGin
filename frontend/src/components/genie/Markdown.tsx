@@ -3,6 +3,7 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 
 import { cn } from '@/lib/utils'
+import './Markdown.css'
 
 const markdownComponents: Components = {
   h1: ({ children }) => (

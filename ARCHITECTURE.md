@@ -81,7 +81,7 @@ flowchart LR
 
 ### 6. Observability & Evaluation
 - **LangSmith tracing:** `app.config._export_langsmith_env()` exports `.env` LangSmith variables into `os.environ` using `setdefault()` so explicit shell variables take precedence. Each `genie_turn` trace attaches `tags` (`[llm_provider, "message"|"resume"]`) and `metadata` (`thread_id`, `user_id`, `llm_provider`, `resume`).
-- **Evaluation:** `backend/scripts/run_evals.py` executes end-to-end ordering intents against the real DB and MCP server; `backend/scripts/run_deepeval.py` loads `intents.json` as a DeepEval 4.x `EvaluationDataset` of `Golden` cases and scores `TaskSuccess`, `SafetyConstraints`, and `ConfirmationFlow`.
+- **Evaluation:** `backend/scripts/run_evals.py` executes end-to-end ordering intents against the real DB and MCP server; `backend/tests/test_deepeval.py` (with `backend/tests/deepeval_metrics.py`) loads `intents.json` as a DeepEval 4.x `EvaluationDataset` of `Golden` cases and scores `TaskSuccess`, `SafetyConstraints`, `ConfirmationFlow`, `ToolCorrectness`, multi-turn `ConversationalFlow`, and opt-in `GEval` (`DEEPEVAL_LLM_JUDGE=1`).
 
 ## Key Design Decisions
 - **Guardrails in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, high-value, and confirmation checks live in `services/guardrails.py`, `services/cart.py`, and `services/orders.py` so they protect both Genie and external MCP clients equally.

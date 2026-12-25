@@ -81,7 +81,7 @@ def _format_cart_summary(cart: Any | None, max_items: int = 3) -> str:
     total_qty = int(getattr(cart, "item_count", sum(i.quantity for i in items)))
     subtotal = int(getattr(cart, "total_amount", 0))
     if len(items) <= max_items:
-        preview = ", ".join(f"{i.quantity}× {i.dish_name}" for i in items)
+        preview = ", ".join(f"{i.quantity}× {i.dish_name} ({i.dish_id})" for i in items)
         return f"Current cart: {restaurant} — {preview} (subtotal ₹{subtotal})."
     sample = ", ".join(i.dish_name for i in items[:max_items])
     remaining = len(items) - max_items

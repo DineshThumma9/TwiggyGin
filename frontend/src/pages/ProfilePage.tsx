@@ -1,46 +1,19 @@
-import { useEffect } from 'react'
-import {
-  ArrowRight,
-  Check,
-  LogOut,
-  Mail,
-  MapPin,
-  Moon,
-  ShieldCheck,
-  Sparkles,
-  Sun,
-  Terminal,
-  UserRound,
-  Wallet,
-} from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Check } from 'lucide-react'
 
-import { formatRupees } from '@/lib/utils'
-import {
-  allergenOptions,
-  dietOptions,
-  useProfileStore,
-} from '@/stores/profile-store'
-import { useAuthStore } from '@/stores/auth-store'
-import { useThemeStore, type Theme } from '@/stores/theme-store'
-import { useUiStore } from '@/stores/ui-store'
 import { handleAppLinkClick, navigate } from '@/lib/navigation'
-import { cn } from '@/lib/utils'
+import { cn, formatRupees } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
+import { allergenOptions, dietOptions, useProfileStore } from '@/stores/profile-store'
+import { useThemeStore } from '@/stores/theme-store'
+import { useUiStore } from '@/stores/ui-store'
+import './ProfilePage.css'
 
-const mcpTools = [
-  'search_restaurants',
-  'get_menu',
-  'add_to_cart',
-  'view_cart',
-  'preview_order',
-  'place_order',
-  'track_order',
-  'cancel_order',
-]
-
-const themeModes: { id: Theme; label: string; icon: typeof Sun }[] = [
-  { id: 'light', label: 'Light', icon: Sun },
-  { id: 'dark', label: 'Dark', icon: Moon },
-]
+const mcpTools = ['search_restaurants', 'get_menu', 'add_to_cart', 'place_order']
+const panel = 'rounded-[8px] border border-line bg-card p-4'
+const primary = 'rounded-[6px] bg-pine text-white transition-opacity duration-100 hover:opacity-90'
+const secondary = 'rounded-[6px] border border-line bg-card px-3 py-1 hover:bg-mist'
+const selected = 'bg-mist dark:bg-[#222228]'
 
 export function ProfilePage() {
   const name = useProfileStore((state) => state.name)
@@ -80,353 +53,248 @@ export function ProfilePage() {
     }
   }
 
-  const handleSignOut = () => {
-    signOut()
-    navigate('/login')
-  }
 
   const initial = name.trim().charAt(0).toUpperCase() || 'A'
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
+  const rules = [
+    { label: 'Diet', value: diet === 'nonveg' ? 'All dishes' : `${dietLabel} only` },
+    {
+      label: 'Allergens',
+      value: allergens.length ? `Avoid ${allergens.join(', ').replaceAll('_', ' ')}` : 'None selected',
+    },
+    { label: 'Budget cap', value: `${formatRupees(defaultBudget)} / order` },
+  ]
+
+  // Keep saved account budgets outside the usual slider range selectable.
+  const [startingBudget, setStartingBudget] = useState<number | null>(null)
+  const originalBudget = startingBudget ?? defaultBudget
+  const minBudget = Math.min(100, originalBudget)
+  const maxBudget = Math.max(1000, originalBudget)
+  const progress = ((defaultBudget - minBudget) / (maxBudget - minBudget)) * 100
 
   return (
-    <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto max-w-[1440px] px-4 py-6 pb-16 sm:px-6 lg:px-8">
+    <div className="h-full overflow-y-auto text-[13px] leading-[18px] text-ink app-scrollbar">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6">
         <div>
-          <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
-            Profile
+          <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.35px]">
+            Profile &amp; Guardrails
           </h1>
-          <p className="mt-1.5 text-sm text-ink-soft">
+          <p className="mt-0.5 text-ink-soft">
             Genie reads these rules before every search and basket check.
           </p>
         </div>
+        <div className="flex items-center gap-2 font-medium">
+          {isSignedIn ? (
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => {
+                signOut()
+                navigate('/login')
+              }}
+            >
+              Sign out
+            </button>
+          ) : (
+            <>
+              <a href="/login" onClick={(event) => handleAppLinkClick(event, '/login')} className={secondary}>
+                Sign in
+              </a>
+              <a
+                href="/signup"
+                onClick={(event) => handleAppLinkClick(event, '/signup')}
+                className={cn(primary, 'px-3 py-1')}
+              >
+                Create account
+              </a>
+            </>
+          )}
+        </div>
+      </header>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="space-y-5">
-            <section className="rounded-2xl border border-line bg-card p-5">
-              <div className="flex flex-wrap items-center gap-4">
-                <span className="flex size-16 shrink-0 items-center justify-center rounded-[22px] bg-pine font-display text-[28px] font-bold text-paper">
-                  {initial}
+      <div className="grid items-start gap-6 p-4 sm:p-6 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
+          <section className={cn(panel, 'flex items-center gap-3')}>
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-[6px] border border-line bg-mist text-[15px] font-semibold">
+              {initial}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="break-words text-[15px] leading-5 font-semibold tracking-[-0.1px]">{name}</h2>
+                <span className="rounded-[6px] border border-line bg-paper px-2 py-0.5 text-xs font-medium text-ink-soft">
+                  {isSignedIn ? 'Account synced' : 'Demo profile'}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display text-[24px] leading-tight font-bold tracking-[-0.03em] text-ink">
-                      {name}
-                    </h2>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-mist px-2.5 py-1 text-[10.5px] font-semibold text-pine">
-                      <Sparkles size={10} className="text-amber" />
-                      {isSignedIn ? 'Account synced' : 'Demo profile'}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Mail size={12} className="text-pine" />
-                      {email}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <MapPin size={12} className="text-pine" />
-                      {locality}, {city}
-                    </span>
-                  </p>
-                </div>
               </div>
+              <p className="break-words text-ink-soft">{email} · {locality}, {city}</p>
+            </div>
+          </section>
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-paper/70 px-4 py-3">
-                {isSignedIn ? (
-                  <>
-                    <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
-                      <ShieldCheck size={13} className="shrink-0 text-pine" />
-                      Signed in as <span className="font-semibold text-ink">{email}</span>
-                    </p>
+          <section className={cn(panel, 'flex flex-col gap-4')}>
+            <div>
+              <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Food preferences</h2>
+              <p className="text-ink-soft">Enforced automatically on every Genie query.</p>
+            </div>
+
+            <div role="group" aria-labelledby="diet-label" className="space-y-2">
+              <h3 id="diet-label" className="font-medium">Diet</h3>
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+                {dietOptions.map((option) => {
+                  const active = diet === option.id
+                  return (
                     <button
+                      key={option.id}
                       type="button"
-                      onClick={handleSignOut}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-ink shadow-soft transition hover:bg-mist hover:text-pine"
+                      disabled={isSaving}
+                      onClick={() => setDiet(option.id)}
+                      aria-pressed={active}
+                      className={cn(
+                        'flex flex-col gap-0.5 rounded-[6px] border p-3 text-left font-medium',
+                        active ? cn(selected, 'border-ink') : 'border-line bg-paper hover:bg-mist',
+                      )}
                     >
-                      <LogOut size={13} />
-                      Sign out
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="max-w-[40ch] text-[11px] leading-relaxed text-ink-soft">
-                      You&apos;re browsing with a local demo profile. Sign in to sync your cart and
-                      food rules.
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href="/login"
-                        onClick={(event) => handleAppLinkClick(event, '/login')}
-                        className="inline-flex h-9 items-center rounded-full bg-card px-3.5 text-xs font-semibold text-ink shadow-soft transition hover:bg-mist hover:text-pine"
-                      >
-                        Sign in
-                      </a>
-                      <a
-                        href="/signup"
-                        onClick={(event) => handleAppLinkClick(event, '/signup')}
-                        className="inline-flex h-9 items-center rounded-full bg-pine px-3.5 text-xs font-semibold text-paper transition hover:bg-pine-soft"
-                      >
-                        Create account
-                      </a>
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-line bg-card p-5">
-              <div>
-                <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
-                  Food preferences
-                </h2>
-                <p className="mt-1 text-xs text-ink-soft">
-                  Used as guardrails whenever you ask Genie for something.
-                </p>
-              </div>
-
-              <div className="mt-5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-ink">Diet</label>
-                  <span className="text-[11px] text-ink-soft">Current: {dietLabel}</span>
-                </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {dietOptions.map((option) => {
-                    const active = diet === option.id
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => setDiet(option.id)}
-                        aria-pressed={active}
-                        className={cn(
-                          'rounded-2xl px-3 py-3 text-left transition duration-200',
-                          active
-                            ? 'bg-mist text-pine shadow-soft'
-                            : 'bg-paper hover:bg-mist/60',
-                        )}
-                      >
-                        <span className="flex items-center justify-between gap-1">
-                          <span
-                            className={cn(
-                              'text-sm font-semibold',
-                              active ? 'text-pine' : 'text-ink',
-                            )}
-                          >
-                            {option.label}
-                          </span>
-                          {active && <Check size={14} className="text-pine" strokeWidth={2.6} />}
-                        </span>
-                        <span className="mt-1 block text-[11px] leading-snug text-ink-soft">
-                          {option.hint}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div className="mt-6">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-ink">Allergens to avoid</label>
-                  <span className="text-[11px] text-ink-soft">
-                    {allergens.length === 0 ? 'None selected' : `${allergens.length} selected`}
-                  </span>
-                </div>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {allergenOptions.map((option) => {
-                    const active = allergens.includes(option.id)
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => toggleAllergen(option.id)}
-                        aria-pressed={active}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition duration-200',
-                          active
-                            ? 'bg-amber text-[#1c1408] shadow-soft'
-                            : 'bg-paper text-ink-soft hover:bg-mist hover:text-pine',
-                        )}
-                      >
-                        {active && <Check size={12} strokeWidth={2.8} />}
+                      <span className="flex w-full items-center justify-between gap-1">
                         {option.label}
-                      </button>
-                    )
-                  })}
-                </div>
+                        {active && <Check size={14} className="shrink-0 text-online" aria-hidden="true" />}
+                      </span>
+                      <span className="text-xs text-ink-soft">
+                        {option.id === 'jain' ? 'No root veg' : option.hint}
+                      </span>
+                    </button>
+                  )
+                })}
               </div>
+            </div>
 
-              <div className="mt-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="default-budget" className="text-xs font-semibold text-ink">
-                    Default budget
-                  </label>
-                  <span className="font-display text-[18px] font-bold tracking-[-0.02em] text-pine tabular-nums">
-                    {formatRupees(defaultBudget)}
-                  </span>
-                </div>
-                <input
-                  id="default-budget"
-                  type="range"
-                  min={100}
-                  max={1000}
-                  step={50}
-                  value={defaultBudget}
-                  onChange={(event) => setDefaultBudget(Number(event.target.value))}
-                  className="mt-2.5 w-full accent-pine"
-                />
-                <div className="mt-1 flex justify-between text-[10.5px] text-ink-soft/75">
-                  <span>₹100</span>
-                  <span>Genie uses this when you don&apos;t mention a budget.</span>
-                  <span>₹1,000</span>
-                </div>
+            <div role="group" aria-labelledby="allergens-label" className="space-y-2">
+              <div className="flex items-center justify-between gap-2 font-medium">
+                <h3 id="allergens-label">Allergens to avoid</h3>
+                <span className="text-xs text-ink-soft tabular-nums">{allergens.length} selected</span>
               </div>
+              <div className="flex flex-wrap gap-1">
+                {allergenOptions.map((option) => {
+                  const active = allergens.includes(option.id)
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      disabled={isSaving}
+                      aria-pressed={active}
+                      onClick={() => toggleAllergen(option.id)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-[6px] px-3 py-1 text-xs font-medium',
+                        active ? 'bg-amber text-[#1f1200]' : 'border border-line bg-paper text-ink-soft hover:bg-mist',
+                      )}
+                    >
+                      {active && <Check size={13} aria-hidden="true" />}
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-paper/70 px-4 py-3">
-                <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
-                  <ShieldCheck size={13} className="text-pine" />
-                  Changes apply to your next Genie request.
-                </p>
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={() => void handleSave()}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-pine px-4 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-60"
-                >
-                  <Check size={14} strokeWidth={2.5} />
-                  {isSaving ? 'Saving…' : 'Save preferences'}
-                </button>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <label htmlFor="default-budget" className="font-medium">Default budget</label>
+                <output htmlFor="default-budget" className="text-[15px] leading-5 font-semibold tabular-nums">
+                  {formatRupees(defaultBudget)}
+                </output>
               </div>
-            </section>
+              <input
+                id="default-budget"
+                type="range"
+                min={minBudget}
+                max={maxBudget}
+                step={originalBudget % 50 === 0 ? 50 : 1}
+                value={defaultBudget}
+                aria-valuetext={formatRupees(defaultBudget)}
+                disabled={isSaving}
+                onChange={(event) => {
+                  setStartingBudget(originalBudget)
+                  setDefaultBudget(Number(event.target.value))
+                }}
+                className="profile-budget h-6 w-full cursor-pointer appearance-none bg-transparent"
+                style={{
+                  backgroundImage: `linear-gradient(to right, var(--pine) ${progress}%, var(--track) ${progress}%)`,
+                }}
+              />
+              <div className="flex items-center justify-between gap-2 text-center text-xs font-medium text-ink-soft tabular-nums">
+                <span>{formatRupees(minBudget)}</span>
+                <span>Used when no budget is specified</span>
+                <span>{formatRupees(maxBudget)}</span>
+              </div>
+            </div>
 
-            <section className="rounded-2xl border border-line bg-card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] text-ink">
-                    Appearance
-                  </h2>
-                  <p className="mt-1 text-xs text-ink-soft">
-                    Coastal paper by day, low-glare pine by night. Your choice is remembered.
-                  </p>
-                </div>
-                <div
-                  className="inline-flex items-center gap-1 rounded-full bg-paper p-1"
-                  role="group"
-                  aria-label="Theme"
-                >
-                  {themeModes.map((mode) => {
-                    const Icon = mode.icon
-                    const active = theme === mode.id
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() => setTheme(mode.id)}
-                        aria-pressed={active}
-                        className={cn(
-                          'inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold transition duration-200',
-                          active
-                            ? 'bg-card text-pine shadow-soft'
-                            : 'text-ink-soft hover:bg-card/60 hover:text-ink',
-                        )}
-                      >
-                        <Icon size={13} />
-                        {mode.label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
-            <section className="rounded-2xl border border-line bg-card p-5">
-              <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink">
-                Current rules
-              </h2>
-              <p className="mt-1 text-xs text-ink-soft">What Genie will enforce right now.</p>
-              <div className="mt-4 space-y-3">
-                <div className="flex items-start gap-2.5 rounded-2xl bg-paper p-3">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-mist text-pine">
-                    <UserRound size={15} />
-                  </span>
-                  <div>
-                    <p className="text-xs font-semibold text-ink">Diet</p>
-                    <p className="mt-0.5 text-[11px] text-ink-soft">{dietLabel} only</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2.5 rounded-2xl bg-paper p-3">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-mist text-pine">
-                    <ShieldCheck size={15} />
-                  </span>
-                  <div>
-                    <p className="text-xs font-semibold text-ink">Allergen filters</p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-ink-soft">
-                      {allergens.length === 0
-                        ? 'None — ask Genie to avoid specific ingredients.'
-                        : `Avoid ${allergens.map((item) => item.replace('_', ' ')).join(', ')}`}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2.5 rounded-2xl bg-paper p-3">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-mist text-pine">
-                    <Wallet size={15} />
-                  </span>
-                  <div>
-                    <p className="text-xs font-semibold text-ink">Default budget</p>
-                    <p className="mt-0.5 text-[11px] text-ink-soft">
-                      {formatRupees(defaultBudget)} per order
-                    </p>
-                  </div>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <p className="text-ink-soft">Changes apply to your next Genie request.</p>
               <button
                 type="button"
-                onClick={() => setActivePage('genie')}
-                className="mt-4 flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-pine text-xs font-semibold text-paper transition hover:bg-pine-soft"
+                disabled={isSaving}
+                onClick={() => void handleSave()}
+                className={cn(primary, 'px-4 py-1 font-medium disabled:opacity-60')}
               >
-                Ask Genie with these rules
-                <ArrowRight size={14} />
+                {isSaving ? 'Saving…' : 'Save preferences'}
               </button>
-            </section>
+            </div>
+          </section>
 
-            <section className="rounded-2xl border border-line bg-card p-5">
-              <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
-                <MapPin size={15} className="text-pine" />
-                Delivery details
-              </h2>
-              <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-                {locality}, {city}
-                <br />
-                Saved address and city are matched against open kitchens and ETAs.
-              </p>
-            </section>
-
-            <section className="rounded-2xl border border-line bg-card p-5">
-              <h2 className="flex items-center gap-1.5 font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
-                <Terminal size={15} className="text-pine" />
-                Connected MCP tools
-              </h2>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
-                Available to Genie in this ordering workspace.
-              </p>
-              <div className="mt-3.5 grid grid-cols-1 gap-1.5">
-                {mcpTools.map((tool) => (
-                  <div
-                    key={tool}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-paper px-2.5 py-1.5"
-                  >
-                    <span className="truncate font-mono text-[11px] text-ink-soft">{tool}</span>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-pine">
-                      <Check size={10} strokeWidth={2.8} />
-                      ready
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </aside>
+          <section className={cn(panel, 'flex flex-wrap items-center justify-between gap-3')}>
+            <div>
+              <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Appearance</h2>
+              <p className="text-ink-soft">Coastal paper by day, low-glare pine by night.</p>
+            </div>
+            <div role="group" aria-label="Theme" className="flex rounded-[6px] border border-line bg-paper p-0.5">
+              {(['light', 'dark'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setTheme(mode)}
+                  aria-pressed={theme === mode}
+                  className={cn(
+                    'rounded-[4px] px-3 py-1 text-xs font-medium capitalize',
+                    theme === mode ? selected : 'text-ink-soft hover:text-ink',
+                  )}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </section>
         </div>
+
+        <aside className="flex min-w-0 flex-col gap-3 lg:col-span-5">
+          <section className={cn(panel, 'space-y-3')}>
+            <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Active rules</h2>
+            <dl className="divide-y divide-line border-y border-line">
+              {rules.map(({ label, value }) => (
+                <div key={label} className="flex justify-between gap-3 py-2">
+                  <dt className="shrink-0 text-ink-soft">{label}</dt>
+                  <dd className="text-right font-medium tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <button
+              type="button"
+              onClick={() => setActivePage('genie')}
+              className={cn(primary, 'flex w-full items-center justify-center gap-1 px-4 py-2 font-medium')}
+            >
+              Ask Genie with these rules
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </section>
+
+          <section className={cn(panel, 'space-y-2')}>
+            <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Connected MCP tools</h2>
+            <ul className="grid grid-cols-2 gap-1">
+              {mcpTools.map((tool) => (
+                <li key={tool} className="flex min-w-0 items-center justify-between gap-1 rounded-[6px] border border-line bg-paper px-2 py-1">
+                  <span title={tool} className="truncate font-mono text-xs font-medium">{tool}</span>
+                  <span className="size-1.5 shrink-0 rounded-full bg-online" aria-hidden="true" />
+                </li>
+              ))}
+            </ul>
+          </section>
+        </aside>
       </div>
     </div>
   )

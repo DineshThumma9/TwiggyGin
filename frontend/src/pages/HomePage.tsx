@@ -1,43 +1,66 @@
-import { useEffect, useMemo, type FormEvent } from 'react'
-import {
-  AlertCircle,
-  ArrowRight,
-  Check,
-  Clock,
-  Flame,
-  MapPin,
-  Minus,
-  Plus,
-  Search,
-  Sparkles,
-  Star,
-  X,
-} from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { ArrowLeft, Bot, Minus, Plus, Search, Utensils, X } from 'lucide-react'
 
 import { FoodImage } from '@/components/food/FoodImage'
-import { VegTypeMark } from '@/components/food/VegTypeMark'
-import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import type { CatalogDish } from '@/api/schemas/catalog'
-import {
-  catalogFilters,
-  cityOptions,
-  foodPreferenceOptions,
-  useCatalogStore,
-} from '@/stores/catalog-store'
-import { cartCount, useCartStore } from '@/stores/cart-store'
+import { catalogFilters, cityOptions, foodPreferenceOptions, useCatalogStore } from '@/stores/catalog-store'
+import { useCartStore } from '@/stores/cart-store'
 import { useProfileStore } from '@/stores/profile-store'
 import { useUiStore } from '@/stores/ui-store'
 import { addDishWithToast } from '@/lib/cart-actions'
-import { formatRupees } from '@/lib/utils'
+import { cn, formatRupees } from '@/lib/utils'
 
-export function HomePage() {
+const panel = 'rounded-[8px] border border-line bg-card'
+const primary = 'rounded-[6px] bg-pine text-white font-medium hover:opacity-90'
+const control = 'rounded-[6px] border border-line bg-paper px-3 py-1 text-xs font-medium hover:bg-mist'
+const badge = 'absolute rounded-[6px] border border-line bg-paper px-2 py-0.5 text-xs font-medium'
+const title = 'text-base leading-[22px] font-semibold tracking-[-0.2px]'
+
+function DishActions({ dish, featured = false }: { dish: CatalogDish; featured?: boolean }) {
+  const quantity = useCartStore((state) => state.lines.find((line) => line.dishId === dish.id)?.quantity ?? 0)
+  const changeQuantity = async (direction: 'increment' | 'decrement') => {
+    const result = await useCartStore.getState()[direction](dish.id)
+    if (!result.ok) useUiStore.getState().showToast(result.error ?? 'Could not update quantity')
+  }
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className={cn('tabular-nums', featured ? title : 'text-sm font-medium')}>
+        {formatRupees(dish.price)}
+      </span>
+      {quantity > 0 ? (
+        <div className="flex items-center rounded-[6px] bg-mist text-xs font-medium">
+          <button type="button" aria-label={`Remove one ${dish.name}`} onClick={() => void changeQuantity('decrement')} className="p-1.5 hover:text-online">
+            <Minus size={13} />
+          </button>
+          <span className="min-w-5 text-center tabular-nums">{quantity}</span>
+          <button type="button" aria-label={`Add one more ${dish.name}`} onClick={() => void changeQuantity('increment')} className="p-1.5 hover:text-online">
+            <Plus size={13} />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Add ${dish.name} to cart`}
+          onClick={() => void addDishWithToast(dish)}
+          className={cn(
+            'rounded-[6px] px-3 py-1 text-xs font-medium',
+            featured ? primary : 'border border-line bg-mist hover:bg-pine hover:text-white',
+          )}
+        >
+          + Add
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function HomePage({ searchMode = false }: { searchMode?: boolean }) {
   const query = useCatalogStore((state) => state.query)
   const selectedCity = useCatalogStore((state) => state.selectedCity)
   const foodPreference = useCatalogStore((state) => state.foodPreference)
   const activeFilters = useCatalogStore((state) => state.activeFilters)
   const dishes = useCatalogStore((state) => state.dishes)
   const restaurants = useCatalogStore((state) => state.restaurants)
-  const featuredDish = useCatalogStore((state) => state.featuredDish)
   const isLoadingDishes = useCatalogStore((state) => state.isLoadingDishes)
   const isLoadingRestaurants = useCatalogStore((state) => state.isLoadingRestaurants)
   const catalogError = useCatalogStore((state) => state.error)
@@ -50,11 +73,6 @@ export function HomePage() {
   const fetchDishes = useCatalogStore((state) => state.fetchDishes)
   const fetchRestaurants = useCatalogStore((state) => state.fetchRestaurants)
 
-  const lines = useCartStore((state) => state.lines)
-  const increment = useCartStore((state) => state.increment)
-  const decrement = useCartStore((state) => state.decrement)
-  const totalItems = cartCount(lines)
-
   const locality = useProfileStore((state) => state.locality)
   const profileCity = useProfileStore((state) => state.city)
   const city = selectedCity ?? profileCity
@@ -65,8 +83,7 @@ export function HomePage() {
 
   const setActivePage = useUiStore((state) => state.setActivePage)
   const openRestaurant = useUiStore((state) => state.openRestaurant)
-  const setGenieWindowOpen = useUiStore((state) => state.setGenieWindowOpen)
-  const showToast = useUiStore((state) => state.showToast)
+  const askGenie = () => setActivePage('genie')
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -84,539 +101,239 @@ export function HomePage() {
     return map
   }, [dishes])
 
-  const featuredQty = featuredDish
-    ? (lines.find((line) => line.dishId === featuredDish.id)?.quantity ?? 0)
-    : 0
-
-  const handleQuantityChange = async (action: () => Promise<{ ok: boolean; error?: string }>) => {
-    const result = await action()
-    if (!result.ok) {
-      showToast(result.error ?? 'Could not update quantity')
-    }
-  }
-
-  const handleAdd = async (dish: CatalogDish) => {
-    await addDishWithToast(dish, 1)
-  }
-
+  const [showAll, setShowAll] = useState(false)
+  const location = city === profileCity ? locality : city
+  const featuredDish = dishes.find((dish) => dish.eta_mins != null && dish.eta_mins < 30) ?? dishes[0]
+  const fastDelivery = dishes.length > 0 && dishes.every((dish) => dish.eta_mins != null && dish.eta_mins < 30)
+  const hasFilters = query.trim().length > 0 || activeFilters.length > 0 || foodPreference !== 'all'
+  const filterLabels = catalogFilters
+    .filter((filter) => activeFilters.includes(filter.id))
+    .map((filter) => filter.label)
+  const foodLabel = foodPreferenceOptions.find((option) => option.id === foodPreference)?.label
+  const preferences = [foodPreference !== 'all' ? foodLabel : null, ...filterLabels].filter(Boolean)
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!searchMode) {
+      setActivePage('search')
+      return
+    }
     void fetchRestaurants(city)
     void fetchDishes(city)
-    document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const hasActiveFilter =
-    query.trim().length > 0 || activeFilters.length > 0 || foodPreference !== 'all'
-
   return (
-    <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto max-w-[1440px] px-4 pt-6 pb-20 sm:px-6 lg:px-10">
-        <section className="overflow-hidden rounded-xl border border-line bg-card p-6 sm:p-8">
-          <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)] lg:gap-8">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                <span className="inline-flex items-center gap-1">
-                  <MapPin size={13} className="text-ink-soft" />
-                  {city === profileCity ? `${locality}, ${city}` : city}
-                </span>
-                <span className="text-line">|</span>
-                <span className="inline-flex items-center gap-1.5 text-pine">
-                  <span className="size-1.5 rounded-full bg-online" />
-                  Open now
-                </span>
-              </div>
-
-              <h1 className="mt-3 font-display text-3xl leading-[1.06] font-semibold tracking-[-0.03em] text-ink sm:text-4xl">
-                Order food in {city}
-              </h1>
-              <p className="mt-2 max-w-[52ch] text-sm text-ink-soft">
-                Browse open kitchens or ask Genie with your budget, diet, and delivery time.
-              </p>
-
-              <form
-                onSubmit={handleSearch}
-                className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-paper p-1 pl-3 transition-colors focus-within:border-pine/50"
+    <div className="h-full overflow-y-auto text-[13px] leading-[18px] app-scrollbar">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
+        {searchMode ? (
+          <button type="button" onClick={() => setActivePage('home')} className={control} aria-label="Back to home">
+            <ArrowLeft size={16} />
+          </button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.35px]">
+              Order in{' '}
+              <select
+                value={city}
+                onChange={(event) => setSelectedCity(event.target.value === profileCity ? null : event.target.value)}
+                aria-label="Filter by location"
+                className="cursor-pointer appearance-none bg-paper hover:text-online"
               >
-                <Search size={16} className="shrink-0 text-ink-soft" />
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-ink outline-none placeholder:text-ink-soft/60"
-                  placeholder="Search dishes or restaurants"
-                  aria-label="Search dishes and restaurants"
-                />
-                {query.trim().length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery('')}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-card hover:text-ink"
-                    aria-label="Clear search"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pine px-4 text-xs font-medium text-paper transition-colors hover:bg-pine-soft"
-                >
-                  Search
-                  <ArrowRight size={13} />
-                </button>
-              </form>
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 text-xs font-medium text-ink">
-                  <MapPin size={12} className="text-ink-soft" />
-                  <span className="sr-only">Location</span>
-                  <select
-                    value={city}
-                    onChange={(event) => {
-                      const next = event.target.value
-                      setSelectedCity(next === profileCity ? null : next)
-                    }}
-                    aria-label="Filter by location"
-                    className="cursor-pointer appearance-none bg-transparent pr-1 text-xs font-medium text-ink outline-none"
-                  >
-                    {cityChoices.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div
-                  className="inline-flex h-8 items-center rounded-lg border border-line bg-paper p-0.5"
-                  role="group"
-                  aria-label="Food type"
-                >
-                  {foodPreferenceOptions.map((option) => {
-                    const active = foodPreference === option.id
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => setFoodPreference(option.id)}
-                        aria-pressed={active}
-                        className={`inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                          active
-                            ? 'bg-pine text-paper'
-                            : 'text-ink-soft hover:bg-card hover:text-ink'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {catalogFilters.map((filter) => {
-                  const active = activeFilters.includes(filter.id)
-                  return (
-                    <button
-                      key={filter.id}
-                      type="button"
-                      onClick={() => toggleFilter(filter.id)}
-                      aria-pressed={active}
-                      className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
-                        active
-                          ? 'border-pine bg-pine text-paper'
-                          : 'border-line bg-paper text-ink-soft hover:bg-mist hover:text-pine'
-                      }`}
-                    >
-                      {active && <Check size={11} />}
-                      {filter.label}
-                    </button>
-                  )
-                })}
-
-                {hasActiveFilter && (
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="h-8 px-2 text-xs font-medium text-pine hover:underline"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {featuredDish && (
-              <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-paper sm:flex-row lg:flex-col xl:flex-row">
-                <button
-                  type="button"
-                  onClick={() => openRestaurant(featuredDish.restaurant_id)}
-                  className="h-44 shrink-0 overflow-hidden bg-mist sm:h-auto sm:w-44 lg:h-40 lg:w-full xl:h-auto xl:w-48"
-                  aria-label={`Open ${featuredDish.restaurant_name}`}
-                >
-                  <FoodImage
-                    dish={featuredDish}
-                    cuisine={featuredDish.restaurant_cuisine}
-                    className="size-full object-cover"
-                  />
-                </button>
-                <div className="flex min-w-0 flex-1 flex-col justify-between p-4">
-                  <div>
-                    <p className="text-[11px] font-medium text-ink-soft">Top pick</p>
-                    <p className="mt-1 line-clamp-1 font-display text-lg leading-snug font-semibold text-ink">
-                      {featuredDish.name}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => openRestaurant(featuredDish.restaurant_id)}
-                      className="mt-1 inline-flex items-center gap-1.5 text-xs text-pine hover:underline"
-                    >
-                      <VegTypeMark vegType={featuredDish.veg_type} />
-                      <span className="truncate">{featuredDish.restaurant_name}</span>
-                    </button>
-                    <div className="mt-2 flex items-center gap-3 text-xs text-ink-soft tabular-nums">
-                      <span className="inline-flex items-center gap-1 text-ink">
-                        <Star size={11} className="fill-amber text-amber" />
-                        {featuredDish.rating.toFixed(1)}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock size={11} />
-                        {featuredDish.eta_mins ?? 28} min
-                      </span>
-                    </div>
-                  </div>
-                  <div className="mt-4 flex items-center justify-between gap-2">
-                    <span className="text-lg font-medium text-ink tabular-nums">
-                      {formatRupees(featuredDish.price)}
-                    </span>
-                    {featuredQty > 0 ? (
-                      <div className="inline-flex items-center rounded-lg border border-line bg-card">
-                        <button
-                          type="button"
-                          onClick={() => void handleQuantityChange(() => decrement(featuredDish.id))}
-                          className="flex size-8 items-center justify-center rounded-l-lg text-pine hover:bg-mist"
-                          aria-label={`Remove one ${featuredDish.name}`}
-                        >
-                          <Minus size={13} />
-                        </button>
-                        <span className="w-6 text-center text-xs font-medium tabular-nums">
-                          {featuredQty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleQuantityChange(() => increment(featuredDish.id))}
-                          className="flex size-8 items-center justify-center rounded-r-lg text-pine hover:bg-mist"
-                          aria-label={`Add one more ${featuredDish.name}`}
-                        >
-                          <Plus size={13} />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleAdd(featuredDish)}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine px-3 text-xs font-medium text-paper transition-colors hover:bg-pine-soft"
-                        aria-label={`Add ${featuredDish.name} to cart`}
-                      >
-                        <Plus size={13} />
-                        Add
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+                {cityChoices.map((option) => <option key={option}>{option}</option>)}
+              </select>
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-line bg-card px-2 py-0.5 text-xs font-medium text-ink-soft">
+              <span className="size-1.5 rounded-full bg-online" />
+              {location}{!restaurantError && !isLoadingRestaurants && ` · ${restaurants.length} open`}
+            </span>
           </div>
-        </section>
-
-        <section id="search-results" className="mt-12 scroll-mt-4">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-ink">
-                Open kitchens
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-soft">
-                {isLoadingRestaurants && restaurants.length === 0
-                  ? `Loading kitchens in ${city}`
-                  : `${restaurants.length} ${restaurants.length === 1 ? 'kitchen' : 'kitchens'}${
-                      hasActiveFilter ? ' matched' : ` open in ${city}`
-                    } · click any kitchen to view its menu`}
-              </p>
-            </div>
-          </div>
-
-          {restaurantError ? (
-            <div className="mt-3 flex flex-col items-center justify-center rounded-xl border border-line bg-card px-6 py-8 text-center">
-              <AlertCircle size={18} className="text-warn" />
-              <h3 className="mt-2 text-base font-medium text-ink">Could not load kitchens</h3>
-              <p className="mt-1 max-w-[38ch] text-xs text-ink-soft">{restaurantError}</p>
-              <button
-                type="button"
-                onClick={() => void fetchRestaurants(city)}
-                className="mt-4 inline-flex h-9 items-center rounded-lg bg-pine px-4 text-xs font-medium text-paper hover:bg-pine-soft"
-              >
-                Retry
-              </button>
-            </div>
-          ) : restaurants.length === 0 && !isLoadingRestaurants ? (
-            <div className="mt-3 rounded-xl border border-line bg-card px-4 py-6 text-center text-xs text-ink-soft">
-              No kitchens match “{query.trim() || 'your filters'}” in {city}.
-            </div>
-          ) : (
-          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {restaurants.slice(0, 12).map((restaurant) => {
-              const sampleDish = sampleDishByRestaurant.get(restaurant.id)
-              return (
-                <button
-                  key={restaurant.id}
-                  type="button"
-                  onClick={() => openRestaurant(restaurant.id)}
-                  className="flex items-center gap-4 rounded-lg border border-line bg-card p-4 text-left transition-colors hover:border-pine/40 hover:bg-mist/30"
-                >
-                  {sampleDish ? (
-                    <FoodImage
-                      dish={sampleDish}
-                      cuisine={restaurant.cuisine}
-                      className="size-12 shrink-0 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-mist text-pine">
-                      <Sparkles size={16} />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-sm font-medium text-ink">{restaurant.name}</p>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-ink tabular-nums">
-                        <Star size={10} className="fill-amber text-amber" />
-                        {restaurant.rating.toFixed(1)}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 truncate text-xs text-ink-soft">
-                      {restaurant.cuisine}
-                    </p>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-soft tabular-nums">
-                      <span>{restaurant.eta_mins ?? 28} min</span>
-                      <span>·</span>
-                      <span>{restaurant.distance_km ?? 2} km</span>
-                      <span>·</span>
-                      <span className="text-pine">{'₹'.repeat(restaurant.price_band)}</span>
-                    </div>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-          )}
-        </section>
-
-        <section id="popular-dishes" className="mt-12 scroll-mt-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-ink">
-                Dishes near you
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
-                {isLoadingDishes && dishes.length === 0
-                  ? `Loading dishes in ${city}`
-                  : `${dishes.length} ${dishes.length === 1 ? 'dish' : 'dishes'}${
-                      hasActiveFilter ? ' matched' : ` · ${city}`
-                    }${totalItems > 0 ? ` · ${totalItems} in cart` : ''}`}
-              </p>
-            </div>
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-xs font-medium text-pine transition-colors hover:bg-mist"
-              >
-                Reset filters
+        )}
+        <form onSubmit={handleSearch} className={cn('flex min-w-[220px] flex-1 items-center gap-2', searchMode ? 'max-w-2xl' : 'max-w-md')}>
+          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] border border-line bg-card px-3 py-1 focus-within:border-ink-soft">
+            <Search size={16} className="shrink-0 text-ink-soft" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-soft [&::-webkit-search-cancel-button]:hidden"
+              placeholder="Search dishes or kitchens..."
+              aria-label="Search dishes and kitchens"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="text-ink-soft hover:text-ink">
+                <X size={15} />
               </button>
             )}
-          </div>
+          </label>
+          <button type="submit" className={cn(primary, 'px-3 py-1')}>Search</button>
+        </form>
+        {searchMode && !catalogError && !restaurantError && (
+          <span className="text-xs text-ink-soft">{restaurants.length + dishes.length} results in {location}</span>
+        )}
+      </header>
 
-          {catalogError ? (
-            <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-line bg-card px-6 py-10 text-center">
-              <AlertCircle size={18} className="text-warn" />
-              <h3 className="mt-2 text-base font-medium text-ink">Could not load the menu</h3>
-              <p className="mt-1 max-w-[38ch] text-xs text-ink-soft">{catalogError}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Food type" className="flex rounded-[6px] border border-line bg-paper p-0.5">
+            {foodPreferenceOptions.map((option) => (
               <button
+                key={option.id}
                 type="button"
-                onClick={() => void fetchDishes(city)}
-                className="mt-4 inline-flex h-9 items-center rounded-lg bg-pine px-4 text-xs font-medium text-paper hover:bg-pine-soft"
+                onClick={() => setFoodPreference(option.id)}
+                aria-pressed={foodPreference === option.id}
+                className={cn(
+                  'rounded-[4px] px-3 py-1 text-xs font-medium',
+                  foodPreference === option.id ? 'bg-mist dark:bg-[#222228]' : 'text-ink-soft hover:text-ink',
+                )}
               >
-                Retry
+                {option.label}
               </button>
-            </div>
-          ) : isLoadingDishes && dishes.length === 0 ? (
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-              {Array.from({ length: 10 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="h-[260px] animate-pulse rounded-xl border border-line bg-card"
-                />
-              ))}
-            </div>
-          ) : dishes.length === 0 ? (
-            <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-line bg-card px-6 py-12 text-center">
-              <Search size={18} className="text-ink-soft" />
-              <h3 className="mt-2 text-base font-medium text-ink">No dishes match those filters</h3>
-              <p className="mt-1 max-w-[38ch] text-xs text-ink-soft">
-                Try a broader search, or ask Genie to find something within your budget.
-              </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className="inline-flex h-9 items-center rounded-lg bg-pine px-4 text-xs font-medium text-paper hover:bg-pine-soft"
-                >
-                  Clear filters
+            ))}
+          </div>
+          {catalogFilters.map((filter) => {
+            const active = activeFilters.includes(filter.id)
+            return (
+              <button
+                key={filter.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleFilter(filter.id)}
+                className={cn(control, active ? 'border-pine/50 bg-mist-deep dark:text-[#8ce0b8]' : 'text-ink-soft hover:text-ink')}
+              >
+                {filter.label}
+              </button>
+            )
+          })}
+          {hasFilters && <button type="button" className="text-xs text-online hover:underline" onClick={clearFilters}>Clear</button>}
+        </div>
+        <button type="button" onClick={askGenie} className="flex items-center gap-1.5 text-xs font-medium hover:text-ink-soft">
+          <Bot size={15} className="text-online" />
+          {searchMode ? 'Ask Genie instead →' : 'Ask Genie with guardrails →'}
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-7 p-4 sm:p-6">
+        {!searchMode && (
+          <section className={cn(panel, 'grid items-center gap-6 p-4 sm:p-6 lg:grid-cols-12')}>
+            <div className="flex flex-col gap-3 lg:col-span-7">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-online">
+                <span className="size-1.5 rounded-full bg-online" />
+                Featured in {location}
+                {featuredDish && !catalogError && ` · ${formatRupees(featuredDish.price)}`}
+              </span>
+              <div className="space-y-1">
+                <h2 className="text-2xl leading-[30px] font-semibold tracking-[-0.6px] sm:text-[32px] sm:leading-[38px]">
+                  {fastDelivery && !catalogError
+                    ? 'Freshly cooked, under 30 minutes.'
+                    : 'Freshly cooked, near you.'}
+                </h2>
+                <p className="text-sm leading-[21px] text-ink-soft">
+                  {preferences.length ? `Active filters: ${preferences.join(' · ')}` : 'Explore dishes and kitchens that match your preferences.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" onClick={() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth' })} className={cn(primary, 'px-4 py-2')}>
+                  Explore open kitchens →
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setGenieWindowOpen(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-paper px-4 text-xs font-medium text-ink hover:bg-mist"
-                >
+                <button type="button" onClick={askGenie} className="rounded-[6px] border border-line bg-paper px-4 py-2 font-medium hover:bg-mist">
                   Ask Genie
                 </button>
               </div>
             </div>
+            {featuredDish && !catalogError && (
+              <article className="flex items-center gap-3 rounded-[8px] bg-mist p-3 lg:col-span-5">
+                <button type="button" onClick={() => openRestaurant(featuredDish.restaurant_id)} className="h-28 w-1/3 max-w-36 shrink-0 overflow-hidden rounded-[6px] xl:w-36" aria-label={`Open ${featuredDish.restaurant_name}`}>
+                  <FoodImage dish={featuredDish} cuisine={featuredDish.restaurant_cuisine} className="size-full object-cover" />
+                </button>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div>
+                    <span className="text-xs font-medium text-ink-soft">Top pick</span>
+                    <h3 className={cn(title, 'truncate')}>{featuredDish.name}</h3>
+                    <p className="truncate text-ink-soft">
+                      {featuredDish.restaurant_name} · <span className="text-amber">★ {featuredDish.rating.toFixed(1)}</span>
+                    </p>
+                  </div>
+                  <DishActions dish={featuredDish} featured />
+                </div>
+              </article>
+            )}
+          </section>
+        )}
+
+        <section id="search-results" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className={title}>{searchMode ? `Matching kitchens (${restaurants.length})` : 'Open kitchens'}</h2>
+            {!searchMode && restaurants.length > 8 && (
+              <button type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)} className="text-xs font-medium text-ink-soft hover:text-ink">
+                {showAll ? 'Show fewer' : `View all ${restaurants.length} →`}
+              </button>
+            )}
+          </div>
+          {restaurantError ? (
+            <p role="alert" className="text-danger">{restaurantError} <button type="button" className="underline" onClick={() => void fetchRestaurants(city)}>Retry</button></p>
+          ) : !restaurants.length ? (
+            <p className="text-ink-soft">{isLoadingRestaurants ? 'Loading kitchens…' : 'No matching kitchens.'}</p>
           ) : (
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-              {dishes.map((dish) => {
-                const qty = lines.find((line) => line.dishId === dish.id)?.quantity ?? 0
-                const containsPeanut = dish.allergens.includes('peanut')
+            <div className={cn('grid gap-3 md:grid-cols-2', searchMode ? 'xl:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-4')}>
+              {restaurants.slice(0, searchMode || showAll ? restaurants.length : 8).map((restaurant) => {
+                const dish = sampleDishByRestaurant.get(restaurant.id)
                 return (
-                  <article
-                    key={dish.id}
-                    className="flex flex-col overflow-hidden rounded-xl border border-line bg-card"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openRestaurant(dish.restaurant_id)}
-                      className="relative h-44 overflow-hidden bg-paper text-left"
-                      aria-label={`View ${dish.restaurant_name} menu`}
-                    >
-                      <FoodImage
-                        dish={dish}
-                        cuisine={dish.restaurant_cuisine}
-                        className="size-full object-cover"
-                      />
-                      <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-card/95 px-2 py-0.5 text-[11px] font-medium text-ink tabular-nums">
-                        <Clock size={10} />
-                        {dish.eta_mins ?? 28} min
-                      </span>
-                    </button>
-
-                    <div className="flex flex-1 flex-col p-4">
-                      <div className="flex items-start gap-1.5">
-                        <span className="mt-0.5 shrink-0">
-                          <VegTypeMark vegType={dish.veg_type} />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="truncate text-sm leading-snug font-medium text-ink">
-                            {dish.name}
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => openRestaurant(dish.restaurant_id)}
-                            className="mt-0.5 block max-w-full truncate text-left text-xs text-ink-soft hover:text-pine hover:underline"
-                          >
-                            {dish.restaurant_name}
-                          </button>
-                        </div>
+                  <button key={restaurant.id} type="button" onClick={() => openRestaurant(restaurant.id)} className={cn(panel, 'flex items-center gap-3 p-3 text-left hover:bg-mist')}>
+                    {dish ? (
+                      <FoodImage dish={dish} cuisine={restaurant.cuisine} className="size-11 shrink-0 rounded-[6px] object-cover" />
+                    ) : (
+                      <span className="grid size-11 shrink-0 place-items-center rounded-[6px] bg-mist text-ink-soft"><Utensils size={16} /></span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <h3 className="truncate text-sm leading-[19px] font-medium">{restaurant.name}</h3>
+                        <span className="shrink-0 text-xs font-medium text-amber">★ {restaurant.rating.toFixed(1)}</span>
                       </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-ink-soft tabular-nums">
-                        <span className="inline-flex items-center gap-1 text-ink">
-                          <Star size={11} className="fill-amber text-amber" />
-                          {dish.rating.toFixed(1)}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Flame size={11} />
-                          Spice {dish.spice_level}
-                        </span>
-                        {containsPeanut ? (
-                          <span className="rounded bg-amber-soft px-1.5 py-0.5 text-[10px] font-medium text-warn">
-                            Peanut
-                          </span>
-                        ) : dish.allergens.length > 0 ? (
-                          <span className="truncate">{dish.allergens.join(', ')}</span>
-                        ) : null}
-                      </div>
-
-                      <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-                        <span className="text-base font-medium text-ink tabular-nums">
-                          {formatRupees(dish.price)}
-                        </span>
-                        {qty > 0 ? (
-                          <div className="inline-flex items-center rounded-lg border border-line bg-paper">
-                            <button
-                              type="button"
-                              onClick={() => void handleQuantityChange(() => decrement(dish.id))}
-                              className="flex size-8 items-center justify-center rounded-l-lg text-pine transition-colors hover:bg-mist"
-                              aria-label={`Decrease ${dish.name} quantity`}
-                            >
-                              <Minus size={13} />
-                            </button>
-                            <span className="w-5 text-center text-xs font-medium tabular-nums">
-                              {qty}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void handleQuantityChange(() => increment(dish.id))}
-                              className="flex size-8 items-center justify-center rounded-r-lg text-pine transition-colors hover:bg-mist"
-                              aria-label={`Increase ${dish.name} quantity`}
-                            >
-                              <Plus size={13} />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void handleAdd(dish)}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-mist px-2.5 text-xs font-medium text-pine transition-colors hover:bg-pine hover:text-paper"
-                            aria-label={`Add ${dish.name} to cart`}
-                          >
-                            <Plus size={13} />
-                            Add
-                          </button>
-                        )}
-                      </div>
+                      <p className="truncate text-ink-soft">
+                        {restaurant.cuisine} · {restaurant.eta_mins != null && `${restaurant.eta_mins} min · `}{'₹'.repeat(restaurant.price_band)}
+                      </p>
                     </div>
-                  </article>
+                  </button>
                 )
               })}
             </div>
           )}
         </section>
 
-        <section className="mt-8 flex flex-col items-start justify-between gap-4 rounded-2xl border border-line bg-card p-5 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <RobotAvatar size={32} />
-            <div>
-              <h2 className="font-display text-lg font-semibold tracking-[-0.02em] text-ink">
-                Not sure what to order?
-              </h2>
-              <p className="text-xs text-ink-soft">
-                Tell Genie your budget, diet, and ETA. It waits for confirmation before ordering.
-              </p>
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className={title}>{searchMode ? `Matching dishes (${dishes.length})` : 'Dishes near you'}</h2>
+            {!searchMode && <span className="text-xs font-medium text-ink-soft">{dishes.length} dishes · {location}</span>}
+          </div>
+          {catalogError ? (
+            <p role="alert" className="text-danger">{catalogError} <button type="button" onClick={() => void fetchDishes(city)} className="underline">Retry</button></p>
+          ) : !dishes.length ? (
+            <p className="text-ink-soft">{isLoadingDishes ? 'Loading dishes…' : 'No matching dishes.'}</p>
+          ) : (
+            <div className={cn('grid gap-3 sm:grid-cols-2 lg:grid-cols-3', !searchMode && 'xl:grid-cols-4')}>
+              {dishes.map((dish) => (
+                <article key={dish.id} className={cn(panel, 'flex flex-col overflow-hidden')}>
+                  <button type="button" onClick={() => openRestaurant(dish.restaurant_id)} className="relative" aria-label={`View ${dish.restaurant_name} menu`}>
+                    <FoodImage dish={dish} cuisine={dish.restaurant_cuisine} className={cn('w-full object-cover', searchMode ? 'aspect-[16/10]' : 'h-36')} />
+                    {!searchMode && dish.id === featuredDish?.id && <span className={cn(badge, 'top-2 left-2')}>Top pick</span>}
+                    {dish.eta_mins != null && <span className={cn(badge, 'right-2 bottom-2')}>{dish.eta_mins} min</span>}
+                  </button>
+                  <div className="flex flex-1 flex-col justify-between gap-2 p-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <h3 className="truncate text-sm leading-[19px] font-medium">{dish.name}</h3>
+                        <span className="shrink-0 text-xs font-medium text-amber">★ {dish.rating.toFixed(1)}</span>
+                      </div>
+                      <p className="text-ink-soft">
+                        {dish.restaurant_name} · {dish.jain_friendly ? 'Jain' : { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }[dish.veg_type]}
+                        {dish.allergens.length > 0 && ` · ${dish.allergens.join(', ').replaceAll('_', ' ')}`}
+                      </p>
+                    </div>
+                    <div className="border-t border-line pt-1"><DishActions dish={dish} /></div>
+                  </div>
+                </article>
+              ))}
             </div>
-          </div>
-          <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => setActivePage('genie')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-pine px-4 text-xs font-medium text-paper transition-colors hover:bg-pine-soft"
-            >
-              Open Genie
-              <ArrowRight size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setGenieWindowOpen(true)}
-              className="inline-flex h-9 items-center rounded-lg border border-line bg-paper px-4 text-xs font-medium text-ink transition-colors hover:bg-mist"
-            >
-              Quick chat
-            </button>
-          </div>
+          )}
         </section>
       </div>
     </div>

@@ -105,7 +105,7 @@ export function InterruptCard({
   }
 
   return (
-    <div className="mt-3 rounded-xl border border-warn-border bg-warn-soft/50 p-3.5">
+    <div className="mt-3 rounded-[8px] bg-warn-soft/50 p-3.5">
       <div className="flex items-start gap-2.5">
         <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-card text-warn">
           <ShieldAlert size={14} />
@@ -137,7 +137,7 @@ export function InterruptCard({
                 return (
                   <div
                     key={`${req.name ?? 'action'}-${index}`}
-                    className="rounded-lg border border-line bg-card p-3.5 text-xs text-ink-soft"
+                    className="rounded-[6px] bg-card p-3.5 text-xs text-ink-soft"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-medium text-ink">
@@ -175,7 +175,7 @@ export function InterruptCard({
                     )}
 
                     {isPlaceOrder && !resolved && (
-                      <div className="mt-2.5 rounded-md border border-line bg-paper p-2.5">
+                      <div className="mt-2.5 rounded-[6px] bg-paper p-2.5">
                         {cartLines.length === 0 ? (
                           <p className="text-[11px] text-ink-soft">
                             Your basket is empty. Cancel or ask Genie to add a dish.
@@ -197,7 +197,7 @@ export function InterruptCard({
                                       </p>
                                     </div>
                                     <div className="flex shrink-0 items-center gap-1.5">
-                                      <div className="inline-flex items-center rounded-md border border-line bg-card">
+                                      <div className="inline-flex items-center rounded-[6px] bg-mist">
                                         <button
                                           type="button"
                                           disabled={busy}
@@ -258,7 +258,7 @@ export function InterruptCard({
                         {cartEditError && (
                           <p
                             role="alert"
-                            className="mt-2 rounded border border-danger/30 bg-danger-soft px-2 py-1 text-[11px] text-danger"
+                            className="mt-2 rounded bg-danger-soft px-2 py-1 text-[11px] text-danger"
                           >
                             {cartEditError}
                           </p>
@@ -283,7 +283,7 @@ export function InterruptCard({
                       )}
 
                     {!resolved && isEditing && (
-                      <div className="mt-2.5 space-y-2 rounded-md border border-line bg-paper p-2.5">
+                      <div className="mt-2.5 space-y-2 rounded-[6px] bg-paper p-2.5">
                         {Object.keys(editedArgs).length === 0 ? (
                           <p className="text-[11px] text-ink-soft">No arguments to edit.</p>
                         ) : (
@@ -315,7 +315,7 @@ export function InterruptCard({
                                       [key]: Number(event.target.value),
                                     }))
                                   }
-                                  className="h-8 w-full rounded-md border border-line bg-card px-2 font-mono text-xs text-ink outline-none focus:border-pine"
+                                  className="h-8 w-full rounded-[6px] border border-line bg-mist px-2 font-mono text-xs text-ink outline-none focus:border-pine"
                                 />
                               ) : (
                                 <input
@@ -329,7 +329,7 @@ export function InterruptCard({
                                       [key]: event.target.value,
                                     }))
                                   }
-                                  className="h-8 w-full rounded-md border border-line bg-card px-2 font-mono text-xs text-ink outline-none focus:border-pine"
+                                  className="h-8 w-full rounded-[6px] border border-line bg-mist px-2 font-mono text-xs text-ink outline-none focus:border-pine"
                                 />
                               )}
                             </label>
@@ -348,7 +348,7 @@ export function InterruptCard({
                                 },
                               })
                             }
-                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine px-3 text-xs font-medium text-paper hover:bg-pine-soft disabled:opacity-60"
+                            className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-pine px-3 text-xs font-medium text-paper hover:bg-pine-soft disabled:opacity-60"
                           >
                             <Check size={12} />
                             {isMulti ? 'Save edit' : 'Submit edit'}
@@ -356,7 +356,7 @@ export function InterruptCard({
                           <button
                             type="button"
                             onClick={() => setEditingIndex(null)}
-                            className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink-soft hover:text-ink"
+                            className="inline-flex h-8 items-center rounded-[6px] bg-mist px-3 text-xs font-medium text-ink-soft hover:text-ink"
                           >
                             Cancel
                           </button>
@@ -365,13 +365,13 @@ export function InterruptCard({
                     )}
 
                     {!resolved && isRejecting && (
-                      <div className="mt-2.5 space-y-2 rounded-md border border-line bg-paper p-2.5">
+                      <div className="mt-2.5 space-y-2 rounded-[6px] bg-paper p-2.5">
                         <input
                           type="text"
                           value={rejectReason}
                           onChange={(event) => setRejectReason(event.target.value)}
                           placeholder="Optional reason for rejecting"
-                          className="h-8 w-full rounded-md border border-line bg-card px-2.5 text-xs text-ink outline-none placeholder:text-ink-soft/60 focus:border-pine"
+                          className="h-8 w-full rounded-[6px] border border-line bg-mist px-2.5 text-xs text-ink outline-none placeholder:text-ink-soft/60 focus:border-pine"
                         />
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -394,7 +394,7 @@ export function InterruptCard({
                           <button
                             type="button"
                             onClick={() => setRejectingIndex(null)}
-                            className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink-soft hover:text-ink"
+                            className="inline-flex h-8 items-center rounded-[6px] bg-mist px-3 text-xs font-medium text-ink-soft hover:text-ink"
                           >
                             Cancel
                           </button>
@@ -421,7 +421,7 @@ export function InterruptCard({
                                   })
                                 : submitSingleOrStage(index, { type: 'approve' })
                             }
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-60"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-60"
                           >
                             <Check size={12} />
                             {isPlaceOrder
@@ -443,7 +443,7 @@ export function InterruptCard({
                                 message: 'I want to edit this order before placing it.',
                               })
                             }
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-mist px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
                           >
                             <Pencil size={12} />
                             Edit order
@@ -454,7 +454,7 @@ export function InterruptCard({
                             type="button"
                             disabled={isThinking}
                             onClick={() => startEdit(index, req.args)}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-paper px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
+                            className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-mist px-3 text-xs font-medium text-ink transition-colors hover:bg-mist hover:text-pine disabled:opacity-60"
                           >
                             <Pencil size={12} />
                             Edit
@@ -465,7 +465,7 @@ export function InterruptCard({
                             type="button"
                             disabled={isThinking}
                             onClick={() => startReject(index)}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-danger-border bg-card px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-60"
+                            className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-danger-soft px-3 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-60"
                           >
                             <X size={12} />
                             {isOrderAction ? 'Cancel' : 'Reject'}
@@ -504,7 +504,7 @@ export function InterruptCard({
                     actionRequests.map((_, index) => stagedDecisions[index]),
                   )
                 }
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-pine px-3.5 text-xs font-medium text-paper transition-colors hover:bg-pine-soft disabled:opacity-50"
               >
                 <Check size={12} />
                 Send responses ({Object.keys(stagedDecisions).length}/{actionRequests.length})

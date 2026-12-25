@@ -45,6 +45,7 @@ export function AppShell() {
         <main className="relative min-h-0 flex-1 overflow-hidden">
           <div key={activePage} className="h-full">
             {activePage === 'home' && <HomePage />}
+            {activePage === 'search' && <HomePage searchMode />}
             {activePage === 'restaurant' && <RestaurantPage />}
             {activePage === 'genie' && <GeniePage />}
             {activePage === 'cart' && <CartPage />}
@@ -54,7 +55,7 @@ export function AppShell() {
         </main>
       </div>
 
-      {(activePage === 'home' || activePage === 'restaurant') && <FloatingGenie />}
+      {activePage === 'restaurant' && <FloatingGenie />}
 
       {toast && (
         <div

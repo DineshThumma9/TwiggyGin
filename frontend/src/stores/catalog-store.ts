@@ -51,7 +51,6 @@ interface CatalogState {
   activeFilters: FilterId[]
   dishes: CatalogDish[]
   restaurants: Restaurant[]
-  featuredDish: CatalogDish | null
   isLoadingDishes: boolean
   isLoadingRestaurants: boolean
   error: string | null
@@ -133,7 +132,6 @@ export const useCatalogStore = create<CatalogState>()(
       activeFilters: [],
       dishes: [],
       restaurants: [],
-      featuredDish: null,
       isLoadingDishes: false,
       isLoadingRestaurants: false,
       error: null,
@@ -159,7 +157,6 @@ export const useCatalogStore = create<CatalogState>()(
           if (requestId !== dishRequestCounter) return
           set({
             dishes,
-            featuredDish: dishes[0] ?? null,
             isLoadingDishes: false,
           })
         } catch (error) {

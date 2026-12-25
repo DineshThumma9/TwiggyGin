@@ -34,18 +34,18 @@ export function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
   const totalMs = calls.reduce((sum, call) => sum + parseDuration(call.duration), 0)
 
   return (
-    <div className="mt-3 overflow-hidden rounded-[20px] bg-paper/75 p-1.5">
+    <div className="mt-3 overflow-hidden rounded-[8px] bg-card">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center justify-between gap-3 rounded-[15px] px-2.5 py-2 text-left transition hover:bg-card/70"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-mist"
         aria-expanded={open}
       >
-        <span className="flex items-center gap-2 text-xs font-semibold text-ink-soft">
-          <Terminal size={13} className="text-pine" />
+        <span className="flex items-center gap-2 text-xs font-medium text-ink">
+          <Terminal size={14} className="text-ink-soft" />
           Tool calls
         </span>
-        <span className="flex items-center gap-1.5 text-[10.5px] text-ink-soft/80">
+        <span className="flex items-center gap-2 text-xs text-ink-soft">
           <span className="font-mono">
             {completedCount}/{calls.length} done
             {totalMs > 0 ? ` · ${totalMs}ms` : ''}
@@ -57,24 +57,24 @@ export function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
         </span>
       </button>
       {open && (
-        <div className="mt-1 space-y-0.5">
+        <div className="divide-y divide-line border-t border-line">
           {calls.map((call) => {
             const userEditLabel = getUserEditLabel(call)
             return (
               <div
                 key={call.id}
-                className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[11px] transition hover:bg-card/60"
+                className="flex items-center gap-2 px-3 py-1 text-xs"
               >
                 {!call.done ? (
                   <Loader2 size={13} className="shrink-0 animate-spin text-pine" />
                 ) : call.ok ? (
-                  <CheckCircle2 size={13} className="shrink-0 text-pine" />
+                  <CheckCircle2 size={14} className="shrink-0 text-online" />
                 ) : userEditLabel ? (
                   <Pencil size={13} className="shrink-0 text-warn" />
                 ) : (
                   <XCircle size={13} className="shrink-0 text-danger" />
                 )}
-                <span className="w-[112px] shrink-0 truncate font-mono font-medium text-ink sm:w-[132px]">
+                <span className="max-w-[60%] shrink-0 truncate font-mono font-medium text-ink">
                   {call.name}
                 </span>
                 <span
@@ -86,7 +86,7 @@ export function ToolCallsCard({ calls }: { calls: GenieMessage['toolCalls'] }) {
                 >
                   {userEditLabel ?? call.detail}
                 </span>
-                <span className="w-12 shrink-0 text-right font-mono text-ink-soft/70">
+                <span className="shrink-0 text-right font-mono text-ink-soft">
                   {call.duration}
                 </span>
               </div>

@@ -139,7 +139,6 @@ export function RestaurantPage() {
 
   const { restaurant } = menuData
   const isClosed = !restaurant.is_open
-  const heroDish = menuData.dishes[0]
 
   return (
     <div className="h-full overflow-y-auto app-scrollbar">
@@ -150,11 +149,11 @@ export function RestaurantPage() {
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink-soft transition-colors hover:bg-mist hover:text-pine"
         >
           <ArrowLeft size={14} />
-          Back
+          All kitchens
         </button>
 
         <section className="mt-5 overflow-hidden border-b border-line">
-          <div className="grid gap-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:items-center">
+          <div className="grid gap-6 py-6 md:items-center">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-2xl leading-tight font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
@@ -201,15 +200,7 @@ export function RestaurantPage() {
               </div>
             </div>
 
-            {heroDish && (
-              <div className="hidden h-40 overflow-hidden rounded-lg bg-paper md:block">
-                <FoodImage
-                  dish={heroDish}
-                  cuisine={restaurant.cuisine}
-                  className="size-full object-cover"
-                />
-              </div>
-            )}
+
           </div>
 
           {isClosed && (
@@ -219,6 +210,7 @@ export function RestaurantPage() {
           )}
         </section>
 
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <section className="mt-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-ink">
@@ -377,6 +369,13 @@ export function RestaurantPage() {
             </div>
           )}
         </section>
+        <aside className="mt-6 h-fit rounded-lg border border-line bg-card p-4">
+          <div className="flex items-center justify-between border-b border-line pb-3"><h2 className="text-base font-semibold text-ink">Basket</h2><span className="text-xs text-ink-soft">{lines.reduce((n, line) => n + line.quantity, 0)} items</span></div>
+          {lines.length === 0 ? <p className="py-6 text-sm text-ink-soft">Your basket is empty. Add a dish to get started.</p> : <div className="divide-y divide-line">{lines.map((line) => <div key={line.dishId} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{line.name}</p><p className="text-xs text-ink-soft">{formatRupees(line.unitPrice)} each</p></div><div className="flex items-center rounded border border-line text-sm"><button type="button" aria-label={`Remove one ${line.name}`} onClick={() => void decrement(line.dishId)} className="px-2 py-1">−</button><span>{line.quantity}</span><button type="button" aria-label={`Add one ${line.name}`} onClick={() => void increment(line.dishId)} className="px-2 py-1">+</button></div></div>)}</div>}
+          <div className="flex justify-between border-t border-line py-3 text-sm"><span className="text-ink-soft">Subtotal</span><span className="font-semibold text-ink">{formatRupees(lines.reduce((n, line) => n + line.unitPrice * line.quantity, 0))}</span></div>
+          <button type="button" onClick={() => setActivePage('cart')} className="w-full rounded-md bg-pine px-4 py-2.5 text-sm font-medium text-white">Review order →</button>
+        </aside>
+        </div>
       </div>
     </div>
   )

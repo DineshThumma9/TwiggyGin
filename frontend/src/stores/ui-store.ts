@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type AppPage = 'home' | 'restaurant' | 'genie' | 'cart' | 'orders' | 'profile'
+export type AppPage = 'home' | 'search' | 'restaurant' | 'genie' | 'cart' | 'orders' | 'profile'
 
 interface UiState {
   activePage: AppPage

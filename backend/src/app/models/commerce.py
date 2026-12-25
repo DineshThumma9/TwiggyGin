@@ -76,6 +76,16 @@ class Order(SQLModel, table=True):
     )
 
     items: list["OrderItem"] = Relationship(back_populates="order")
+    delivery_note: "OrderDeliveryNote" = Relationship(
+        sa_relationship_kwargs={"uselist": False, "lazy": "joined"}
+    )
+
+
+class OrderDeliveryNote(SQLModel, table=True):
+    __tablename__ = "order_delivery_notes"
+
+    order_id: UUID = Field(foreign_key="orders.id", primary_key=True)
+    instructions: str = Field(max_length=500)
 
 
 class OrderItem(SQLModel, table=True):

@@ -7,14 +7,15 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --no-cache \
     --frozen --no-dev --no-install-project --no-install-package deepeval
 
+# Keep the model layer cached when unrelated application code changes.
+ENV HF_HOME=/app/huggingface
+COPY src/app/agent/security.py ./src/app/agent/security.py
+RUN .venv/bin/python -c "import runpy; runpy.run_path('src/app/agent/security.py')['get_injection_detector']()"
+
 COPY README.md ./
 COPY src ./src
 RUN uv sync --no-cache \
     --frozen --no-dev --no-install-package deepeval
-
-# Cache the detector at build time so the first chat can run offline.
-ENV HF_HOME=/app/huggingface
-RUN .venv/bin/python -c "import runpy; runpy.run_path('src/app/agent/security.py')['get_injection_detector']()"
 
 FROM python:3.13-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \
@@ -28,7 +29,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PORT=8000
 COPY --from=build --chown=twiggy:twiggy /app /app
-COPY data/twiggy_genie_v1/*.json ./data/twiggy_genie_v1/
+COPY --chown=twiggy:twiggy data/twiggy_genie_v1/*.json ./data/twiggy_genie_v1/
 RUN mkdir /app/logs && chown twiggy:twiggy /app/logs
 USER twiggy
 

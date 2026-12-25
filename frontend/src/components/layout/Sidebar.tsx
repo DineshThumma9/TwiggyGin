@@ -1,5 +1,6 @@
+import { useEffect } from 'react'
 import {
-  ChevronRight,
+  Bot,
   House,
   LogIn,
   LogOut,
@@ -12,7 +13,6 @@ import {
 } from 'lucide-react'
 
 import { ThemeToggle } from './ThemeToggle'
-import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import { navigate } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth-store'
 import { cartCount, useCartStore } from '@/stores/cart-store'
@@ -47,7 +47,23 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const isAuthenticated = useProfileStore((state) => state.isAuthenticated)
   const signOut = useAuthStore((state) => state.signOut)
 
+  useEffect(() => {
+    if (mobile) return
+    const openGenie = (event: KeyboardEvent) => {
+      if (event.metaKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setActivePage('genie')
+      }
+    }
+    window.addEventListener('keydown', openGenie)
+    return () => window.removeEventListener('keydown', openGenie)
+  }, [mobile, setActivePage])
+
   const isCollapsed = collapsed && !mobile
+  const navButton = 'flex h-9 items-center rounded-[6px] text-[13px] font-medium transition-colors'
+  const navWidth = isCollapsed ? 'mx-auto w-9 justify-center' : 'w-full gap-2 px-2'
+  const activeStyle = 'border border-line bg-mist text-ink'
+  const inactiveStyle = 'text-ink-soft hover:bg-card hover:text-ink'
   const initial = profileName.trim().charAt(0).toUpperCase() || 'A'
 
   const handleAuthAction = () => {
@@ -67,13 +83,13 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     <aside
       className={cn(
         'relative flex h-full shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-200 ease-out',
-        mobile ? 'w-[264px]' : isCollapsed ? 'w-[68px]' : 'w-[240px]',
+        mobile ? 'w-[264px]' : isCollapsed ? 'w-[68px]' : 'w-[224px]',
       )}
     >
       <div
         className={cn(
           'flex h-14 shrink-0 items-center',
-          isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-4',
+          isCollapsed ? 'justify-center px-2' : 'gap-2 px-5',
         )}
       >
         <button
@@ -82,11 +98,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           className="flex min-w-0 items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-pine/35"
           aria-label="Twiggy home"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-pine font-display text-lg leading-none font-semibold text-paper">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-pine text-[13px] font-medium text-white">
             t
           </span>
           {!isCollapsed && (
-            <span className="font-display text-lg leading-none font-semibold tracking-[-0.02em] text-ink">
+            <span className="text-[15px] leading-5 font-semibold text-ink">
               twiggy
             </span>
           )}
@@ -130,14 +146,14 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         </button>
       )}
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 app-scrollbar" aria-label="Main">
+      <nav className="flex-1 overflow-y-auto px-4 py-2 app-scrollbar" aria-label="Main">
         {!isCollapsed && (
-          <p className="px-2.5 pb-1.5 text-[11px] font-medium text-ink-soft">Browse</p>
+          <p className="px-2 pb-2 text-xs font-medium text-ink-soft">Workspace</p>
         )}
         <div className="flex flex-col gap-1">
           {navItems.map((item) => {
             const Icon = item.icon
-            const active = activePage === item.id || (item.id === 'home' && activePage === 'restaurant')
+            const active = activePage === item.id || (item.id === 'home' && (activePage === 'restaurant' || activePage === 'search'))
             return (
               <button
                 key={item.id}
@@ -146,16 +162,12 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 title={isCollapsed ? item.label : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex h-9 items-center rounded-lg text-sm transition-colors',
-                  isCollapsed
-                    ? 'mx-auto w-9 justify-center'
-                    : 'w-full gap-2.5 px-2.5',
-                  active
-                    ? 'bg-mist font-medium text-pine'
-                    : 'text-ink-soft hover:bg-paper hover:text-ink',
+                  navButton,
+                  navWidth,
+                  active ? activeStyle : inactiveStyle,
                 )}
               >
-                <Icon size={16} strokeWidth={1.75} />
+                <Icon size={17} strokeWidth={1.75} />
                 {!isCollapsed && <span>{item.label}</span>}
               </button>
             )
@@ -166,34 +178,18 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             onClick={() => go('genie')}
             title={isCollapsed ? 'Genie — ordering agent' : undefined}
             aria-current={activePage === 'genie' ? 'page' : undefined}
+            aria-keyshortcuts="Meta+K"
             className={cn(
-              'my-2 flex items-center rounded-lg border transition-colors',
-              isCollapsed
-                ? 'mx-auto size-10 justify-center'
-                : 'w-full gap-2.5 px-2.5 py-2 text-left',
-              activePage === 'genie'
-                ? 'border-pine bg-pine text-paper'
-                : 'border-line bg-paper text-ink hover:bg-mist',
+              navButton,
+              navWidth,
+              activePage === 'genie' ? activeStyle : inactiveStyle,
             )}
           >
-            <RobotAvatar size={isCollapsed ? 22 : 24} />
+            <Bot size={17} className="text-online" />
             {!isCollapsed && (
               <>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm leading-tight font-medium">Genie</span>
-                  <span
-                    className={cn(
-                      'block truncate text-[11px]',
-                      activePage === 'genie' ? 'text-mist' : 'text-ink-soft',
-                    )}
-                  >
-                    Ordering agent
-                  </span>
-                </span>
-                <ChevronRight
-                  size={14}
-                  className={activePage === 'genie' ? 'text-mist' : 'text-ink-soft'}
-                />
+                <span>Genie</span>
+                <kbd className="ml-auto font-mono text-xs text-ink-soft">⌘K</kbd>
               </>
             )}
           </button>
@@ -210,24 +206,21 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 title={isCollapsed ? item.label : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex h-9 items-center rounded-lg text-sm transition-colors',
-                  isCollapsed
-                    ? 'mx-auto w-9 justify-center'
-                    : 'w-full gap-2.5 px-2.5',
-                  active
-                    ? 'bg-mist font-medium text-pine'
-                    : 'text-ink-soft hover:bg-paper hover:text-ink',
+                  navButton,
+                  navWidth,
+                  'relative',
+                  active ? activeStyle : inactiveStyle,
                 )}
               >
-                <Icon size={16} strokeWidth={1.75} />
+                <Icon size={17} strokeWidth={1.75} />
                 {!isCollapsed && <span>{item.label}</span>}
                 {badge > 0 && (
                   <span
                     className={cn(
-                      'flex items-center justify-center rounded-full bg-pine font-mono font-medium text-paper tabular-nums',
+                      'flex items-center justify-center rounded-[6px] border border-line bg-mist font-medium text-ink tabular-nums',
                       isCollapsed
                         ? 'absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-[9px]'
-                        : 'ml-auto h-5 min-w-5 px-1.5 text-[10px]',
+                        : 'ml-auto h-[22px] min-w-5 px-1.5 text-xs',
                     )}
                   >
                     {badge}
@@ -241,7 +234,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
       <div className="shrink-0 border-t border-line p-3">
         <div className={cn('mb-3 flex items-center', isCollapsed ? 'justify-center' : 'justify-between px-2')}>
-          {!isCollapsed && <span className="text-xs font-medium text-ink-soft">Appearance</span>}
+          {!isCollapsed && <span className="text-xs font-medium text-ink-soft">Theme</span>}
           <ThemeToggle className="size-9 bg-transparent" />
         </div>
         <button
@@ -253,13 +246,13 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             isCollapsed ? 'mx-auto size-9 justify-center' : 'w-full gap-2.5 px-2 py-1.5 text-left',
           )}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pine text-xs font-medium text-paper">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-[6px] border border-line bg-mist text-xs font-medium text-ink">
             {initial}
           </span>
           {!isCollapsed && (
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-ink">{profileName}</span>
-              <span className="block truncate text-[11px] text-ink-soft">
+              <span className="block truncate text-[13px] font-medium text-ink">{profileName}</span>
+              <span className="block truncate text-xs text-ink-soft">
                 {locality}, {city}
               </span>
             </span>
@@ -275,7 +268,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             'mt-1.5 flex h-9 items-center rounded-lg text-xs font-medium transition-colors',
             isAuthenticated
               ? 'text-danger hover:bg-danger-soft'
-              : 'text-pine hover:bg-mist',
+              : 'text-ink-soft hover:bg-card hover:text-ink',
             isCollapsed ? 'mx-auto w-9 justify-center' : 'w-full gap-2 px-2.5',
           )}
         >

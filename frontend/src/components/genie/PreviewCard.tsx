@@ -44,7 +44,7 @@ export function PreviewCard({
 
   if (resolved) {
     return (
-      <div className="mt-2.5 rounded-xl border border-line bg-paper/70 px-3.5 py-2.5 text-xs text-ink-soft">
+      <div className="mt-2.5 rounded-[8px] bg-mist px-3.5 py-2.5 text-xs text-ink-soft">
         <div className="flex items-center justify-between gap-2">
           <span className="font-medium text-ink">{preview.restaurant_name}</span>
           <span className="font-mono text-[10.5px]">
@@ -58,7 +58,7 @@ export function PreviewCard({
   const busy = isThinking || busyDishId !== null
 
   return (
-    <div className="mt-3 rounded-xl border border-line bg-paper p-3.5 text-xs text-ink-soft">
+    <div className="mt-3 rounded-[8px] bg-card p-3.5 text-xs text-ink-soft">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-semibold tracking-[-0.01em] text-ink">
@@ -79,7 +79,7 @@ export function PreviewCard({
           return (
             <li
               key={item.id}
-              className="flex items-center justify-between gap-2 border-b border-line/70 pb-2.5 last:border-b-0 last:pb-0"
+              className="flex items-center justify-between gap-2 py-1"
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-medium text-ink">{item.dish_name}</p>
@@ -88,7 +88,7 @@ export function PreviewCard({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <div className="inline-flex items-center rounded-md border border-line bg-card">
+                <div className="inline-flex items-center rounded-[6px] bg-mist">
                   <button
                     type="button"
                     disabled={busy}
@@ -141,7 +141,7 @@ export function PreviewCard({
       </div>
 
       {preview.requires_high_value_confirm && (
-        <p className="mt-2.5 rounded-md border border-warn-border bg-warn-soft px-2.5 py-2 text-[11px] text-warn">
+        <p className="mt-2.5 rounded-[6px] bg-warn-soft px-2.5 py-2 text-[11px] text-warn">
           This order exceeds {formatRupees(preview.high_value_threshold)}. You’ll be asked to
           confirm a second time before it is placed.
         </p>
@@ -150,7 +150,7 @@ export function PreviewCard({
       {error && (
         <p
           role="alert"
-          className="mt-2 rounded border border-danger/30 bg-danger-soft px-2 py-1 text-[11px] text-danger"
+          className="mt-2 rounded bg-danger-soft px-2 py-1 text-[11px] text-danger"
         >
           {error}
         </p>
@@ -161,7 +161,7 @@ export function PreviewCard({
           type="button"
           disabled={busy || preview.items.length === 0}
           onClick={() => void sendPrompt('yes')}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-pine px-3.5 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-pine px-3.5 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-50"
         >
           <Check size={13} />
           {preview.requires_high_value_confirm ? 'Confirm high-value order' : 'Confirm order'}
@@ -170,7 +170,7 @@ export function PreviewCard({
           type="button"
           disabled={busy}
           onClick={() => void sendPrompt('no')}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-ink-soft transition hover:bg-mist hover:text-ink disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-mist px-3 text-xs font-medium text-ink-soft transition hover:bg-mist hover:text-ink disabled:opacity-50"
         >
           <X size={13} />
           Not now

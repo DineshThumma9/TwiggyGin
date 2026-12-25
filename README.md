@@ -43,20 +43,21 @@ Open `http://localhost:5173`.
 
 ## Deployment
 
-For Render, use a Docker web service with `backend` as the root directory and
-`/health` as the health check. The image downloads the ONNX detector at build
-time and runs one Uvicorn worker. It uses Render's `PORT` for both HTTP and
-Genie's internal MCP connection. Set the database URL, JWT secret, LLM provider,
-model and provider key at runtime. Set `ENABLE_EVAL_AUTH=true` for judging.
+The root [Render Blueprint](render.yaml) configures the Docker backend and
+PostgreSQL in Singapore. Supply `SARVAM_API_KEY` when creating the Blueprint.
+Render generates the JWT secret and supplies the internal database URL.
+The app selects asyncpg for PostgreSQL. The Blueprint uses Sarvam Gemma 4,
+enables evaluation tokens and runs `python -m app.seed` before each deployment
+to insert or update catalogue records.
 
-Use the database's direct PostgreSQL URL with the `postgresql+asyncpg://`
-scheme. Run `python -m app.seed` once against the new database from the backend
-image to load the catalogue. The API creates its tables on startup.
+The image bundles the ONNX detector. Startup loads it before serving `/health`.
+One Uvicorn worker uses Render's `PORT` for HTTP and Genie's internal MCP connection.
 
 For Vercel, set the root directory to `frontend` and use the Vite preset. Set
 `VITE_API_BASE_URL` to the public backend origin before building. For a Docker
 build, pass that value with `--build-arg VITE_API_BASE_URL=https://api.example.com`.
-Set the backend's `CORS_ORIGINS` to a JSON list of allowed frontend origins,
+When the frontend URL is available, replace the empty `CORS_ORIGINS` array
+in `render.yaml` with a JSON list of allowed frontend origins,
 such as `["https://twiggy.example.com"]`.
 
 ---
@@ -150,11 +151,11 @@ All 40 sample intents from [`backend/data/twiggy_genie_v1/intents.json`](backend
 ```bash
 cd backend
 
-# Score an existing report JSON against the 40-intent Golden dataset (no LLM calls)
-uv run python scripts/run_deepeval.py --report evals/deterministic_report.json --out evals/deepeval_report.json
+# Run the DeepEval test suite (Golden dataset, ToolCorrectnessMetric, ConversationalTestCase)
+uv run pytest tests/test_deepeval.py
 
-# Run live against the currently configured LLM provider (requires running backend)
-uv run python scripts/run_deepeval.py --live --limit 25 --report evals/live_25.json --out evals/deepeval_live_25.json
+# Include opt-in GEval LLM-as-judge tests using your configured LLM provider
+DEEPEVAL_LLM_JUDGE=1 uv run pytest tests/test_deepeval.py -m llm_judge
 ```
 
 ---

@@ -1,0 +1,29 @@
+.profile-budget {
+  background-size: 100% 6px;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-radius: 999px;
+  --track: var(--mist);
+}
+
+.dark .profile-budget {
+  --track: #222228;
+}
+
+.profile-budget::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--pine);
+}
+
+.profile-budget::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--pine);
+}

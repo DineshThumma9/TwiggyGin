@@ -55,6 +55,7 @@ export const orderPreviewSchema = z.object({
 export const placeOrderRequestSchema = z.object({
   confirmation_id: uuidSchema,
   confirm_high_value: z.boolean().default(false),
+  delivery_instructions: z.string().trim().max(500).optional(),
 })
 
 export const orderItemSchema = z.object({
@@ -74,6 +75,7 @@ export const orderSchema = z.object({
   restaurant_id: z.string(),
   restaurant_name: z.string(),
   restaurant_cuisine: z.string().default(''),
+  delivery_instructions: z.string().default(''),
   status: orderStatusSchema,
   total_amount: z.number().int().positive(),
   eta_mins: z.number().int().positive(),

@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +80,14 @@ class Settings(BaseSettings):
     langchain_project: str | None = None
     langsmith_endpoint: str | None = None
     langchain_endpoint: str | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def use_asyncpg(cls, url: str) -> str:
+        scheme, separator, address = url.partition("://")
+        if separator and scheme in {"postgresql", "postgres"}:
+            return f"postgresql+asyncpg://{address}"
+        return url
 
 
 settings = Settings()

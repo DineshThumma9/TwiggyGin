@@ -34,7 +34,7 @@ export interface CartLine {
   jainFriendly: boolean
   spiceLevel: number
   allergens: Allergen[]
-  etaMins: number
+  etaMins: number | null
 }
 
 export interface OrderItem {
@@ -54,9 +54,10 @@ export interface Order {
   restaurantId: string
   restaurantName: string
   restaurantCuisine: string
+  deliveryInstructions?: string
   status: OrderStatus
   totalAmount: number
-  etaMins: number
+  etaMins: number | null
   createdAt: string
   cancelledAt: string | null
   items: OrderItem[]
@@ -87,8 +88,8 @@ interface CartState {
   clearCart: () => Promise<ActionResult>
   previewCheckout: () => Promise<{ ok: boolean; preview?: OrderPreview; error?: string; code?: string }>
   clearPreview: () => void
-  confirmCheckout: (confirmHighValue?: boolean) => Promise<{ ok: boolean; order?: Order; error?: string; code?: string }>
-  placeOrder: () => Order | null
+  confirmCheckout: (confirmHighValue?: boolean, deliveryInstructions?: string) => Promise<{ ok: boolean; order?: Order; error?: string; code?: string }>
+  placeOrder: (deliveryInstructions?: string) => Order | null
   cancelOrder: (orderId: string) => Promise<ActionResult>
 }
 
@@ -100,7 +101,6 @@ function createId() {
 
 function mapServerCart(cart: ServerCart): CartLine[] {
   const restaurantName = cart.restaurant_name ?? 'Twiggy kitchen'
-  const etaMins = cart.eta_mins ?? 28
   return cart.items.map((item) => ({
     itemId: item.id,
     dishId: item.dish_id,
@@ -114,7 +114,7 @@ function mapServerCart(cart: ServerCart): CartLine[] {
     jainFriendly: item.jain_friendly,
     spiceLevel: item.spice_level,
     allergens: item.allergens,
-    etaMins,
+    etaMins: cart.eta_mins,
   }))
 }
 
@@ -124,6 +124,7 @@ function mapServerOrder(order: ServerOrder): Order {
     restaurantId: order.restaurant_id,
     restaurantName: order.restaurant_name,
     restaurantCuisine: order.restaurant_cuisine,
+    deliveryInstructions: order.delivery_instructions,
     status: order.status,
     totalAmount: order.total_amount,
     etaMins: order.eta_mins,
@@ -247,7 +248,7 @@ export const useCartStore = create<CartState>()(
             jainFriendly: dish.jain_friendly,
             spiceLevel: dish.spice_level,
             allergens: dish.allergens,
-            etaMins: dish.eta_mins ?? 28,
+            etaMins: dish.eta_mins,
           }
           const otherRestaurant =
             state.lines.length > 0 && state.lines[0].restaurantId !== dish.restaurant_id
@@ -361,7 +362,7 @@ export const useCartStore = create<CartState>()(
         }
       },
       clearPreview: () => set({ preview: null }),
-      confirmCheckout: async (confirmHighValue = false) => {
+      confirmCheckout: async (confirmHighValue = false, deliveryInstructions = "") => {
         const preview = get().preview
         if (!preview) {
           return { ok: false, error: 'Preview your order first.', code: 'missing_preview' }
@@ -371,6 +372,7 @@ export const useCartStore = create<CartState>()(
           const serverOrder = await apiPlaceOrder({
             confirmation_id: preview.confirmation_id,
             confirm_high_value: confirmHighValue,
+            delivery_instructions: deliveryInstructions,
           })
           const order = mapServerOrder(serverOrder)
           set((state) => ({
@@ -386,7 +388,7 @@ export const useCartStore = create<CartState>()(
           return result
         }
       },
-      placeOrder: () => {
+      placeOrder: (deliveryInstructions) => {
         const { lines, orders } = get()
         if (lines.length === 0) return null
         const totalAmount = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
@@ -396,9 +398,10 @@ export const useCartStore = create<CartState>()(
           restaurantId: first.restaurantId,
           restaurantName: first.restaurantName,
           restaurantCuisine: first.cuisine,
+          deliveryInstructions: deliveryInstructions?.trim(),
           status: 'PLACED',
           totalAmount,
-          etaMins: Math.max(...lines.map((line) => line.etaMins)),
+          etaMins: cartEta(lines),
           createdAt: new Date().toISOString(),
           cancelledAt: null,
           items: lines.map((line) => ({
@@ -444,6 +447,11 @@ export const useCartStore = create<CartState>()(
     },
   ),
 )
+
+export function cartEta(lines: CartLine[]) {
+  if (!lines.length || lines.some((line) => line.etaMins == null)) return null
+  return Math.max(...lines.map((line) => line.etaMins ?? 0))
+}
 
 export function cartSubtotal(lines: CartLine[]) {
   return lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)

@@ -67,7 +67,10 @@ async def test_place_order_creates_order_clears_cart_and_marks_confirmation_used
     order = await place_order(
         session,
         user,
-        PlaceOrderRequest(confirmation_id=preview.confirmation_id),
+        PlaceOrderRequest(
+            confirmation_id=preview.confirmation_id,
+            delivery_instructions=" Leave at reception ",
+        ),
     )
     assert order.restaurant_id == restaurant.id
     assert order.restaurant_cuisine == restaurant.cuisine
@@ -89,6 +92,9 @@ async def test_place_order_creates_order_clears_cart_and_marks_confirmation_used
     assert [item.id for item in listed] == [order.id]
     fetched = await get_order(session, user, order.id)
     assert fetched.id == order.id
+    assert order.delivery_instructions == "Leave at reception"
+    assert listed[0].delivery_instructions == order.delivery_instructions
+    assert fetched.delivery_instructions == order.delivery_instructions
 
 
 async def test_place_order_rejects_cart_changed_after_preview(session):

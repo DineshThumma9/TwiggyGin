@@ -63,9 +63,9 @@
 }
 
 @theme {
-  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque", "Figtree", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
 }
 
 /* Borderless elevation utilities: structure comes from tonal surfaces + shadow. */
@@ -145,25 +145,25 @@
 
 .dark {
   /* Calm precision palette (dark) */
-  --paper: #171715;
-  --pine: #a9d7a4;
-  --pine-soft: #bde7b7;
-  --pine-deep: #6fb69a;
-  --mist: #354438;
-  --mist-deep: #2d4a3e;
-  --amber: #e3a94a;
+  --paper: #09090B;
+  --pine: #16794C;
+  --pine-soft: #218d5c;
+  --pine-deep: #10B981;
+  --mist: #18181C;
+  --mist-deep: #122B20;
+  --amber: #F59E0B;
   --amber-soft: #332716;
-  --ink: #f3f1e8;
-  --ink-soft: #b6b6aa;
-  --line: #45463f;
-  --line-soft: #393a34;
+  --ink: #F4F4F5;
+  --ink-soft: #A1A1AA;
+  --line: #27272A;
+  --line-soft: #27272A;
   --warn: #f0c070;
   --warn-soft: #332716;
   --warn-border: #5a4524;
   --danger: #f08a76;
   --danger-soft: #351c17;
   --danger-border: #57302a;
-  --online: #62c795;
+  --online: #10B981;
 
   /* Flat neutral elevation (dark) */
   --shadow-soft-value: none;
@@ -171,38 +171,38 @@
   --shadow-float-value: 0 16px 36px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--line);
 
   /* shadcn/ui tokens */
-  --background: #171715;
-  --foreground: #f3f1e8;
-  --card: #292a26;
-  --card-foreground: #f3f1e8;
-  --popover: #32332e;
-  --popover-foreground: #f3f1e8;
-  --primary: #a9d7a4;
+  --background: #09090B;
+  --foreground: #F4F4F5;
+  --card: #111114;
+  --card-foreground: #F4F4F5;
+  --popover: #18181C;
+  --popover-foreground: #F4F4F5;
+  --primary: #16794C;
   --primary-foreground: #0c1611;
-  --secondary: #354438;
+  --secondary: #18181C;
   --secondary-foreground: #d7ece2;
   --muted: #292c32;
-  --muted-foreground: #b6b6aa;
+  --muted-foreground: #A1A1AA;
   --accent: #1b3028;
   --accent-foreground: #d7ece2;
   --destructive: #f08a76;
   --destructive-foreground: #1c0b08;
-  --border: #45463f;
+  --border: #27272A;
   --input: #494d56;
-  --ring: #a9d7a4;
-  --chart-1: #a9d7a4;
-  --chart-2: #e3a94a;
+  --ring: #16794C;
+  --chart-1: #16794C;
+  --chart-2: #F59E0B;
   --chart-3: #5c9f84;
-  --chart-4: #2d4a3e;
+  --chart-4: #122B20;
   --chart-5: #b7c5bc;
-  --sidebar: #20211e;
-  --sidebar-foreground: #f3f1e8;
-  --sidebar-primary: #a9d7a4;
+  --sidebar: #09090B;
+  --sidebar-foreground: #F4F4F5;
+  --sidebar-primary: #16794C;
   --sidebar-primary-foreground: #0c1611;
   --sidebar-accent: #1b3028;
   --sidebar-accent-foreground: #d7ece2;
-  --sidebar-border: #393a34;
-  --sidebar-ring: #a9d7a4;
+  --sidebar-border: #27272A;
+  --sidebar-ring: #16794C;
 }
 
 @layer base {
@@ -442,4 +442,9 @@
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Pine buttons use the light foreground from the Stitch dark theme. */
+.dark .bg-pine.text-paper {
+  color: #fff;
 }

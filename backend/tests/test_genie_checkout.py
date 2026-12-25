@@ -48,12 +48,9 @@ async def test_checkout_requires_preview_and_explicit_confirmation(
         responses=[
             AIMessage(content="What kind of food would you like?"),
             call("add_to_cart", dish_id=paneer.id, quantity=1),
-            call("preview_order"),
             AIMessage(content="There's no pending preview yet."),
             call("add_to_cart", dish_id=paneer.id, replace_dish_id=paneer.id, quantity=2),
-            call("preview_order"),
             call("add_to_cart", dish_id=mild.id, replace_dish_id=paneer.id, quantity=2),
-            call("preview_order"),
             AIMessage(content="No pending preview in this chat."),
         ]
     )
@@ -127,7 +124,6 @@ async def test_parallel_add_and_preview_model_response_is_serialized(
                     {"id": "call-preview", "name": "preview_order", "args": {}},
                 ],
             ),
-            call("preview_order"),
         ]
     )
     saver = InMemorySaver()

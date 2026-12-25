@@ -1,25 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
-  ArrowRight,
   Check,
   Clock,
-  Cookie,
   MapPin,
   Plus,
-  ReceiptText,
-  RotateCcw,
-  Sparkles,
   X,
 } from 'lucide-react'
 
 import { FoodImage } from '@/components/food/FoodImage'
-import { VegTypeMark } from '@/components/food/VegTypeMark'
 import type { OrderStatus } from '@/api/schemas/common'
 import type { CatalogDish } from '@/api/schemas/catalog'
 import { addDishWithToast } from '@/lib/cart-actions'
-import { pickDishesForProfile } from '@/lib/dish-picks'
+import { dishFitsProfile, pickDishesForProfile } from '@/lib/dish-picks'
 import { useCartStore, type Order } from '@/stores/cart-store'
-import { dietOptions, useProfileStore } from '@/stores/profile-store'
+import { allergenOptions, dietOptions, useProfileStore } from '@/stores/profile-store'
 import { useUiStore } from '@/stores/ui-store'
 import { cn, formatRupees } from '@/lib/utils'
 
@@ -58,27 +52,85 @@ function formatOrderTime(iso: string) {
   })} · ${date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
+const panel = 'rounded-[8px] border border-line bg-card p-4'
+const action = 'rounded-[6px] border border-line bg-mist text-ink transition-colors duration-100 hover:bg-pine hover:text-white'
+
+function TrackingStages({ current, preview = false }: { current: number; preview?: boolean }) {
+  const steps = preview ? stages.slice(0, 4) : stages
+  return (
+    <ol className={cn(
+      'grid grid-cols-2 items-center gap-3 rounded-[6px] border border-line bg-paper p-3',
+      preview ? 'sm:grid-cols-4' : 'xl:grid-cols-5',
+    )}>
+      {steps.map((stage, index) => (
+        <li
+          key={stage.id}
+          aria-current={index === current ? 'step' : undefined}
+          className={cn('flex items-center gap-2 text-xs font-medium', index > current && 'text-ink-soft')}
+        >
+          <span className={cn(
+            'flex size-5 shrink-0 items-center justify-center rounded-full',
+            index < current && 'bg-online text-[#022c22]',
+            index === current && 'bg-pine text-white',
+            index > current && 'border border-line bg-mist',
+          )}>
+            {index < current ? <Check size={13} aria-label="Complete" /> : index + 1}
+          </span>
+          {stage.label}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function OrderCard({ order, locality }: { order: Order; locality: string }) {
   const cancelOrder = useCartStore((state) => state.cancelOrder)
   const showToast = useUiStore((state) => state.showToast)
+  const [restoring, setRestoring] = useState(false)
+  const setActivePage = useUiStore((state) => state.setActivePage)
   const cancelled = order.status === 'CANCELLED'
   const currentIndex = cancelled
     ? -1
     : stages.findIndex((stage) => stage.id === order.status)
   const active = order.status !== 'DELIVERED' && !cancelled
+  const restoreBasket = async () => {
+    const { lines, clearCart, addDish } = useCartStore.getState()
+    if (lines.length && !window.confirm('Replace your current cart with this order?')) return
+    setRestoring(true)
+    try {
+      if (lines.length) {
+        const result = await clearCart()
+        if (!result.ok) {
+          showToast(result.error ?? 'Could not clear your cart')
+          return
+        }
+      }
+      for (const item of order.items) {
+        const result = await addDish(orderItemToCatalogDish(order, item), item.quantity)
+        if (!result.ok) {
+          showToast(result.error ?? 'Could not restore your basket')
+          return
+        }
+      }
+      setActivePage('cart')
+    } finally {
+      setRestoring(false)
+    }
+  }
+
   const cancellable = order.status === 'PLACED' || order.status === 'ACCEPTED'
 
   return (
-    <article className="rounded-lg border border-line bg-card p-5 sm:p-6">
+    <article className={panel}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-[21px] leading-tight font-bold tracking-[-0.025em] text-ink">
+            <h2 className="font-display text-[15px] leading-5 font-semibold tracking-[-0.025em] text-ink">
               {order.restaurantName}
             </h2>
             <span
               className={cn(
-                'inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-semibold',
+                'inline-flex items-center rounded-[6px] px-2 py-0.5 text-xs font-medium',
                 statusStyle[order.status],
               )}
             >
@@ -89,15 +141,16 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
             <span className="font-mono text-[11px]">#{order.id.slice(0, 8)}</span>
             <span className="text-ink-soft/40">·</span>
             <span>{formatOrderTime(order.createdAt)}</span>
-            <span className="text-ink-soft/40">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Clock size={11} className="text-pine" />
-              ETA {order.etaMins} min
-            </span>
+            {order.etaMins != null && (
+              <span className="inline-flex items-center gap-1">
+                <Clock size={11} className="text-online" />
+                ETA {order.etaMins} min
+              </span>
+            )}
           </p>
         </div>
         <div className="text-right">
-          <p className="font-display text-[24px] leading-none font-bold tracking-[-0.03em] text-ink tabular-nums">
+          <p className="font-display text-base leading-5 font-semibold tracking-[-0.03em] text-ink tabular-nums">
             {formatRupees(order.totalAmount)}
           </p>
           <p className="mt-1.5 text-[11px] text-ink-soft">
@@ -119,59 +172,36 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
         ))}
       </div>
 
+      {order.deliveryInstructions && (
+        <p className="mt-3 break-words text-xs text-ink-soft">
+          Delivery instructions · {order.deliveryInstructions}
+        </p>
+      )}
+
       {cancelled ? (
         <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-danger-soft px-3.5 py-3 text-xs font-medium text-danger">
           <X size={14} />
           This order was cancelled. Nothing was charged.
         </div>
       ) : order.status !== 'DELIVERED' ? (
-        <div className="mt-5">
-          <div className="flex items-start">
-            {stages.map((stage, index) => {
-              const reached = index <= currentIndex
-              const complete = index < currentIndex || order.status === 'DELIVERED'
-              const current = index === currentIndex
-              return (
-                <div key={stage.id} className="flex flex-1 items-start last:flex-none">
-                  <div className="flex w-14 flex-col items-center gap-1.5 sm:w-20">
-                    <span
-                      className={cn(
-                        'flex size-6 items-center justify-center rounded-full text-[10px] font-semibold transition-colors duration-300',
-                        reached
-                          ? 'bg-pine text-paper'
-                          : 'bg-mist/45 text-ink-soft/60',
-                        current && 'shadow-[0_0_0_4px_var(--mist)]',
-                      )}
-                    >
-                      {complete ? <Check size={12} strokeWidth={2.8} /> : index + 1}
-                    </span>
-                    <span
-                      className={cn(
-                        'text-center text-[10px] leading-tight font-medium transition-colors duration-300',
-                        reached ? 'text-ink' : 'text-ink-soft/60',
-                        current && 'font-semibold text-pine',
-                      )}
-                    >
-                      {stage.label}
-                    </span>
-                  </div>
-                  {index < stages.length - 1 && (
-                    <span
-                      className={cn(
-                        'mt-3 mr-1.5 ml-1.5 h-0.5 flex-1 rounded-full transition-colors duration-500 sm:mr-2 sm:ml-2',
-                        index < currentIndex ? 'bg-pine' : 'bg-line',
-                      )}
-                    />
-                  )}
-                </div>
-              )
-            })}
-          </div>
+        <div className="mt-3">
+          <TrackingStages current={currentIndex} />
         </div>
       ) : null}
 
+      {!cancelled && order.items.length > 1 && (
+        <button
+          type="button"
+          disabled={restoring}
+          onClick={() => void restoreBasket()}
+          className={cn(action, 'mt-3 px-3 py-1 text-xs font-medium disabled:opacity-50')}
+        >
+          {restoring ? 'Restoring…' : 'Reorder basket'}
+        </button>
+      )}
+
       {active && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-paper/70 px-3.5 py-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[6px] bg-paper px-3.5 py-3">
           <p className="flex items-center gap-1.5 text-[11px] text-ink-soft">
             <MapPin size={12} className="text-pine" />
             Delivering to {locality} · Genie is tracking updates
@@ -184,7 +214,7 @@ function OrderCard({ order, locality }: { order: Order; locality: string }) {
                   showToast(res.ok ? 'Order cancelled' : (res.error ?? 'Could not cancel order'))
                 })
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-card px-3.5 text-xs font-semibold text-danger shadow-soft transition hover:bg-danger-soft"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-card px-3.5 text-xs font-semibold text-danger shadow-soft transition hover:bg-danger-soft"
             >
               <X size={13} />
               Cancel order
@@ -216,31 +246,25 @@ function orderItemToCatalogDish(order: Order, item: Order['items'][number]): Cat
   }
 }
 
-function QuickAddRow({ dish, onAdd }: { dish: CatalogDish; onAdd: () => void }) {
+function ReorderRow({ dish, children }: { dish: CatalogDish; children: ReactNode }) {
+  const diet = dish.jain_friendly
+    ? 'Jain'
+    : { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }[dish.veg_type]
   return (
-    <div className="flex items-center gap-3 rounded-lg bg-paper/80 p-2.5">
-      <FoodImage
-        dish={dish}
-        cuisine={dish.restaurant_cuisine}
-        className="size-12 shrink-0 rounded-[14px] object-cover"
-      />
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5">
-          <VegTypeMark vegType={dish.veg_type} />
-          <span className="truncate text-xs font-semibold text-ink">{dish.name}</span>
-        </p>
-        <p className="mt-0.5 truncate text-[11px] text-ink-soft">
-          {dish.restaurant_name} · {formatRupees(dish.price)}
-        </p>
+    <div className="flex items-center justify-between gap-3 p-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <FoodImage dish={dish} cuisine={dish.restaurant_cuisine} className="size-11 shrink-0 rounded-[6px] object-cover" />
+        <div className="min-w-0">
+          <p className="truncate text-sm leading-[19px] font-medium">{dish.name}</p>
+          <p className="text-[13px] leading-[18px] text-ink-soft tabular-nums">
+            {dish.restaurant_name} · {dish.eta_mins != null && `${dish.eta_mins} min · `}{diet}
+          </p>
+        </div>
       </div>
-      <button
-        type="button"
-        onClick={onAdd}
-        aria-label={`Add ${dish.name} to cart`}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-mist text-pine transition hover:bg-pine hover:text-paper"
-      >
-        <Plus size={14} strokeWidth={2.5} />
-      </button>
+      <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <span className="text-sm leading-[19px] font-medium tabular-nums">{formatRupees(dish.price)}</span>
+        {children}
+      </div>
     </div>
   )
 }
@@ -248,10 +272,9 @@ function QuickAddRow({ dish, onAdd }: { dish: CatalogDish; onAdd: () => void }) 
 export function OrdersPage() {
   const orders = useCartStore((state) => state.orders)
   const fetchOrders = useCartStore((state) => state.fetchOrders)
-  const addDish = useCartStore((state) => state.addDish)
-  const clearCart = useCartStore((state) => state.clearCart)
-  const setActivePage = useUiStore((state) => state.setActivePage)
   const showToast = useUiStore((state) => state.showToast)
+  const isLoading = useCartStore((state) => state.isLoadingOrders)
+  const setActivePage = useUiStore((state) => state.setActivePage)
   const diet = useProfileStore((state) => state.diet)
   const allergens = useProfileStore((state) => state.allergens)
   const locality = useProfileStore((state) => state.locality)
@@ -261,9 +284,11 @@ export function OrdersPage() {
     void fetchOrders()
   }, [fetchOrders])
 
-  const hasActiveOrder = orders.some(
+  const activeOrders = orders.filter(
     (order) => order.status !== 'DELIVERED' && order.status !== 'CANCELLED',
   )
+
+  const hasActiveOrder = activeOrders.length > 0
 
   useEffect(() => {
     if (!hasActiveOrder) return
@@ -274,341 +299,181 @@ export function OrdersPage() {
   }, [hasActiveOrder, fetchOrders])
 
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
-  const [quickPicks, setQuickPicks] = useState<CatalogDish[]>([])
+  const [suggestions, setSuggestions] = useState<CatalogDish[]>([])
+  const quickPicks = suggestions.filter(
+    (dish) => dish.restaurant_city === city && dishFitsProfile(dish, { diet, allergens }),
+  )
 
   useEffect(() => {
     let cancelled = false
     pickDishesForProfile({ city, diet, allergens, limit: 3 })
       .then((dishes) => {
-        if (!cancelled) setQuickPicks(dishes)
+        if (!cancelled) setSuggestions(dishes)
       })
       .catch(() => {
-        if (!cancelled) setQuickPicks([])
+        if (!cancelled) setSuggestions([])
       })
     return () => {
       cancelled = true
     }
   }, [city, diet, allergens])
 
-  const activeCount = orders.filter(
-    (order) => order.status !== 'DELIVERED' && order.status !== 'CANCELLED',
-  ).length
-  const cancelledCount = orders.filter((order) => order.status === 'CANCELLED').length
-  const totalPaid = orders
-    .filter((order) => order.status !== 'CANCELLED')
-    .reduce((sum, order) => sum + order.totalAmount, 0)
-
-  const latest = orders[0]
-  const latestItems = latest?.items ?? []
-  const canReorder = latestItems.length > 0 && latest?.status !== 'CANCELLED'
-
-  const handleQuickAdd = async (dish: CatalogDish) => {
-    await addDishWithToast(dish, 1)
-  }
-
-  const handleReorder = async () => {
-    if (!latest || latestItems.length === 0) return
-    await clearCart()
-    for (const item of latestItems) {
-      const result = await addDish(orderItemToCatalogDish(latest, item), item.quantity)
-      if (!result.ok) {
-        showToast(result.error ?? 'Could not restore basket')
-        return
+  const history = orders.filter(
+    (order) => order.status === 'DELIVERED' || order.status === 'CANCELLED',
+  )
+  const previousDishes = new Map<string, CatalogDish>()
+  for (const order of orders) {
+    if (order.status === 'CANCELLED') continue
+    for (const item of order.items) {
+      if (!previousDishes.has(item.dishId)) {
+        previousDishes.set(item.dishId, orderItemToCatalogDish(order, item))
       }
     }
-    showToast(`${latest.restaurantName} basket restored`)
-    setActivePage('cart')
+  }
+  const reorders = [
+    ...previousDishes.values(),
+    ...quickPicks.filter((dish) => !previousDishes.has(dish.id)),
+  ].slice(0, 3)
+  const exclusions = allergenOptions
+    .filter((option) => allergens.includes(option.id))
+    .map((option) => option.label.toLowerCase())
+  const picksLabel = exclusions.length
+    ? `${exclusions.join(', ')}-free ${dietLabel.toLowerCase()}`
+    : dietLabel
+
+  const addToCart = async (dish: CatalogDish, review: boolean) => {
+    const [first] = useCartStore.getState().lines
+    if (first && first.restaurantId !== dish.restaurant_id) {
+      showToast('Your cart contains dishes from another kitchen. Review it before reordering.')
+      setActivePage('cart')
+      return
+    }
+    if (await addDishWithToast(dish) && review) setActivePage('cart')
   }
 
   return (
-    <div className="h-full overflow-y-auto app-scrollbar">
-      <div className="mx-auto flex min-h-full max-w-[1440px] flex-col px-4 py-6 pb-16 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-[34px] leading-tight font-bold tracking-[-0.035em] text-ink">
-              Orders
-            </h1>
-            <p className="mt-1.5 text-sm text-ink-soft">
-              Track live orders and revisit past cravings.
-            </p>
-          </div>
-          {orders.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setActivePage('home')}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-xs font-semibold text-pine shadow-soft transition hover:bg-mist"
-            >
-              Order more food
-              <ArrowRight size={14} />
-            </button>
+    <div className="h-full overflow-y-auto text-ink app-scrollbar">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6">
+        <div>
+          <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.35px]">Orders</h1>
+          <p className="mt-0.5 text-[13px] leading-[18px] text-ink-soft">
+            Live order tracking and one-tap reorders in {locality}.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-[13px] leading-[18px] font-medium">
+          <button
+            type="button"
+            onClick={() => setActivePage('home')}
+            className="rounded-[6px] bg-pine px-3 py-1 text-white transition-opacity duration-100 hover:opacity-90"
+          >
+            Browse food
+          </button>
+          <button
+            type="button"
+            onClick={() => setActivePage('genie')}
+            className="rounded-[6px] border border-line bg-card px-3 py-1 transition-colors duration-100 hover:bg-mist"
+          >
+            Ask Genie
+          </button>
+        </div>
+      </header>
+
+      <div className="grid items-start gap-6 p-4 sm:p-6 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-6 lg:col-span-8">
+          {hasActiveOrder ? (
+            activeOrders.map((order) => <OrderCard key={order.id} order={order} locality={locality} />)
+          ) : (
+            <section className={cn(panel, 'space-y-3')}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">
+                    {isLoading ? 'Loading orders…' : 'No active orders'}
+                  </h2>
+                  <p className="text-[13px] leading-[18px] text-ink-soft">
+                    Live stage updates appear here once an order is placed.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-line bg-paper px-2 py-0.5 text-xs font-medium text-online">
+                  <span className="size-1.5 rounded-full bg-online" />
+                  Preview
+                </span>
+              </div>
+              <TrackingStages current={2} preview />
+            </section>
+          )}
+
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base leading-[22px] font-semibold tracking-[-0.2px]">Quick reorder</h2>
+              <button type="button" onClick={() => setActivePage('home')} className="text-xs font-medium text-ink-soft hover:text-ink">
+                Explore all →
+              </button>
+            </div>
+            <div className="divide-y divide-line rounded-[8px] border border-line bg-card">
+              {reorders.map((dish) => (
+                <ReorderRow key={dish.id} dish={dish}>
+                  <button
+                    type="button"
+                    aria-label={`Reorder ${dish.name}`}
+                    onClick={() => void addToCart(dish, true)}
+                    className={cn(action, 'px-3 py-1 text-xs font-medium')}
+                  >
+                    Reorder
+                  </button>
+                </ReorderRow>
+              ))}
+              {reorders.length === 0 && (
+                <p className="p-3 text-[13px] text-ink-soft">Browse food to find dishes in {city}.</p>
+              )}
+            </div>
+          </section>
+
+          {history.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-base font-semibold">Past orders</h2>
+              {history.map((order) => <OrderCard key={order.id} order={order} locality={locality} />)}
+            </section>
           )}
         </div>
 
-        {orders.length === 0 ? (
-          <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
-            <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-line bg-card px-6 py-10 text-center">
-              <span className="flex size-14 items-center justify-center rounded-[22px] bg-mist text-pine">
-                <ReceiptText size={24} />
-              </span>
-              <h2 className="mt-4 font-display text-[25px] font-bold tracking-[-0.025em] text-ink">
-                No orders yet
-              </h2>
-              <p className="mt-2 max-w-[42ch] text-sm leading-relaxed text-ink-soft">
-                When you place an order from your basket or through Genie, it will show up here
-                with live status updates.
+        <aside className="flex min-w-0 flex-col gap-3 lg:col-span-4">
+          <section className={cn(panel, 'space-y-3')}>
+            <div>
+              <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Start with a favourite</h2>
+              <p className="mt-0.5 text-[13px] leading-[18px] text-ink-soft first-letter:uppercase">
+                {picksLabel} picks.
               </p>
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActivePage('home')}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-full bg-pine px-5 text-sm font-semibold text-paper transition hover:bg-pine-soft"
-                >
-                  Browse food
-                  <ArrowRight size={15} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActivePage('genie')}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-full bg-mist/70 px-5 text-sm font-semibold text-pine transition hover:bg-mist"
-                >
-                  <Sparkles size={14} className="text-amber" />
-                  Ask Genie
-                </button>
-              </div>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-lg bg-paper/70 px-4 py-3 text-[11px] text-ink-soft">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
-                    1
-                  </span>
-                  Place an order
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
-                    2
-                  </span>
-                  Track live stages
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="flex size-4 items-center justify-center rounded-full bg-mist font-mono text-[9px] font-semibold text-pine">
-                    3
-                  </span>
-                  Reorder in one tap
-                </span>
-              </div>
-
-              <div className="mt-7 w-full max-w-[430px] rounded-[24px] bg-paper/70 p-4 text-left">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-semibold text-ink">Live tracking preview</p>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-mist px-2 py-0.5 text-[10px] font-semibold text-pine">
-                    <span className="size-1.5 rounded-full bg-online" />
-                    Preparing
-                  </span>
-                </div>
-                <div className="mt-3.5 flex items-center">
-                  {['Placed', 'Accepted', 'Preparing', 'On the way'].map((label, step) => (
-                    <div key={label} className="flex flex-1 items-center last:flex-none">
-                      <div className="flex flex-col items-center gap-1">
-                        <span
-                          className={cn(
-                            'flex size-5 items-center justify-center rounded-full text-[9px] font-semibold',
-                            step <= 2
-                              ? 'bg-pine text-paper'
-                              : 'bg-mist text-ink-soft/60',
-                          )}
-                        >
-                          {step < 2 ? <Check size={10} strokeWidth={3} /> : step + 1}
-                        </span>
-                        <span
-                          className={cn(
-                            'text-[9.5px] leading-tight',
-                            step <= 2 ? 'font-semibold text-ink' : 'text-ink-soft/60',
-                          )}
-                        >
-                          {label}
-                        </span>
-                      </div>
-                      {step < 3 && (
-                        <span
-                          className={cn(
-                            'mx-1.5 mb-3 h-0.5 flex-1 rounded-full',
-                            step < 2 ? 'bg-pine' : 'bg-mist-deep/60',
-                          )}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-3 text-[10.5px] leading-relaxed text-ink-soft">
-                  Every order shows these stages, with Genie watching for delays.
-                </p>
-              </div>
             </div>
-
-            <aside className="flex flex-col gap-4">
-              <section className="rounded-2xl border border-line bg-card p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-1.5 font-display text-base font-semibold text-ink">
-                    <Cookie size={16} className="text-pine" />
-                    Start with a favourite
-                  </h2>
-                </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
-                  {dietLabel} picks that avoid your allergen filters. Add one and it lands
-                  straight in your basket.
-                </p>
-                <div className="mt-3.5 space-y-2">
-                  {quickPicks.map((dish) => (
-                    <QuickAddRow
-                      key={dish.id}
-                      dish={dish}
-                      onAdd={() => handleQuickAdd(dish)}
-                    />
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActivePage('home')}
-                  className="mt-3.5 inline-flex items-center gap-1 text-[11px] font-semibold text-pine transition hover:gap-1.5"
-                >
-                  Browse all {dietLabel.toLowerCase()} dishes
-                  <ArrowRight size={12} />
-                </button>
-              </section>
-
-              <section className="rounded-2xl border border-line bg-card p-5">
-                <h2 className="flex items-center gap-1.5 font-display text-base font-semibold text-ink">
-                  <MapPin size={15} className="text-pine" />
-                  Delivery details
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-                  {locality}, {city}
-                  <br />
-                  Live orders show stage-by-stage updates and can be cancelled while the kitchen
-                  is preparing them.
-                </p>
-              </section>
-            </aside>
-          </div>
-        ) : (
-          <>
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-4">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
-                  <Clock size={17} />
-                </span>
-                <div>
-                  <p className="font-display text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
-                    {activeCount}
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-soft">In progress</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-4">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
-                  <ReceiptText size={17} />
-                </span>
-                <div>
-                  <p className="font-display text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
-                    {orders.length}
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-soft">
-                    Total orders{cancelledCount > 0 ? ` · ${cancelledCount} cancelled` : ''}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 rounded-xl border border-line bg-card p-4">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-mist text-pine">
-                  <Sparkles size={17} className="text-amber" />
-                </span>
-                <div>
-                  <p className="font-display text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
-                    {formatRupees(totalPaid)}
-                  </p>
-                  <p className="mt-1 text-[11px] text-ink-soft">Total value</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="space-y-4">
-                {orders.map((order) => (
-                  <OrderCard key={order.id} order={order} locality={locality} />
-                ))}
-              </div>
-
-              <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
-                {canReorder && latest && (
-                  <section className="rounded-2xl border border-line bg-card p-5">
-                    <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
-                      <RotateCcw size={15} className="text-pine" />
-                      Order again
-                    </h2>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">
-                      Your last basket from {latest.restaurantName}.
+            <div className="space-y-2">
+              {quickPicks.slice(0, 2).map((dish) => (
+                <div key={dish.id} className="flex items-center gap-2 rounded-[6px] border border-line bg-paper p-2">
+                  <FoodImage dish={dish} cuisine={dish.restaurant_cuisine} className="size-9 shrink-0 rounded-[6px] object-cover" />
+                  <div className="min-w-0 flex-1 font-medium">
+                    <p className="truncate text-[13px] leading-[18px]">{dish.name}</p>
+                    <p className="text-xs text-ink-soft tabular-nums">
+                      {dish.restaurant_name} · {formatRupees(dish.price)}
                     </p>
-                    <div className="mt-3.5 space-y-1.5 rounded-lg bg-paper/80 p-3">
-                      {latestItems.map((item) => (
-                        <div
-                          key={item.dishId}
-                          className="flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <span className="min-w-0 truncate text-ink-soft">
-                            <span className="font-semibold text-ink">{item.quantity}×</span>{' '}
-                            {item.name}
-                          </span>
-                          <span className="shrink-0 font-medium text-ink tabular-nums">
-                            {formatRupees(item.lineTotal)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleReorder}
-                      className="mt-3.5 flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-pine text-xs font-semibold text-paper transition hover:bg-pine-soft"
-                    >
-                      Reorder · {formatRupees(latest.totalAmount)}
-                      <ArrowRight size={13} />
-                    </button>
-                  </section>
-                )}
-
-                <section className="rounded-2xl border border-line bg-card p-5">
-                  <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
-                    <MapPin size={15} className="text-pine" />
-                    Delivery details
-                  </h2>
-                  <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-                    {locality}, {city}
-                    <br />
-                    Pay on delivery · Free delivery on every order
-                  </p>
-                </section>
-
-                <section
-                  className="rise-in rounded-lg border border-line bg-card p-5 text-ink"
-                  style={{ animationDelay: '200ms' }}
-                >
-                  <h2 className="flex items-center gap-1.5 font-display text-[18px] font-bold tracking-[-0.02em]">
-                    <Sparkles size={15} className="text-amber" />
-                    Ordering again?
-                  </h2>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-mist/85">
-                    Ask Genie to plan the next meal around your budget and diet.
-                  </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setActivePage('genie')}
-                    className="mt-3.5 flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-card text-xs font-semibold text-pine transition hover:bg-mist"
+                    aria-label={`Add ${dish.name}`}
+                    onClick={() => void addToCart(dish, false)}
+                    className={cn(action, 'flex size-7 shrink-0 items-center justify-center')}
                   >
-                    Ask Genie
-                    <ArrowRight size={13} />
+                    <Plus size={16} />
                   </button>
-                </section>
-              </aside>
+                </div>
+              ))}
             </div>
-          </>
-        )}
+          </section>
+          <section className={cn(panel, 'space-y-1')}>
+            <h3 className="text-sm leading-[19px] font-medium">Delivery details</h3>
+            <p className="text-[13px] leading-[18px] font-medium">{locality}, {city}</p>
+            <p className="text-[13px] leading-[18px] text-balance text-ink-soft">
+              Live orders show stage-by-stage updates and can be cancelled before preparation begins.
+            </p>
+          </section>
+        </aside>
       </div>
     </div>
   )

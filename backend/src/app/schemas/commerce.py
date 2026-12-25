@@ -54,6 +54,7 @@ class OrderPreviewRead(SQLModel):
 class PlaceOrderRequest(SQLModel):
     confirmation_id: UUID
     confirm_high_value: bool = False
+    delivery_instructions: str = Field(default="", max_length=500)
 
 
 class OrderItemRead(SQLModel):
@@ -73,6 +74,7 @@ class OrderRead(SQLModel):
     restaurant_id: str
     restaurant_name: str
     restaurant_cuisine: str = ""
+    delivery_instructions: str = ""
     status: OrderStatus
     total_amount: int
     eta_mins: int

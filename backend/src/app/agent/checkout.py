@@ -62,7 +62,12 @@ def _confirmation(previous: AIMessage, user: HumanMessage) -> ModelResponse | No
 
 
 def _checkout_result(message: ToolMessage) -> ModelResponse | None:
-    """Format authoritative preview_order / place_order tool outputs."""
+    """Preview committed cart changes before returning control to the model."""
+    if message.name == "add_to_cart" and message.status == "success":
+        cart = (message.artifact or {}).get("structured_content")
+        if isinstance(cart, dict) and cart.get("items") == []:
+            return _reply("Your cart is now empty.")
+        return _call("preview_order", {})
     if message.name not in {"preview_order", "place_order"}:
         return None
     if message.status == "error":

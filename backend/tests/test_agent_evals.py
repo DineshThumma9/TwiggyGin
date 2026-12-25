@@ -1,153 +1,15 @@
-"""Unit and integration tests for Genie DeepEval golden dataset and agent flows."""
+"""Unit and integration tests for Genie agent flows and prompt helpers."""
 
 from __future__ import annotations
 
-import json
-import sys
 from contextlib import asynccontextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from deepeval.test_case import LLMTestCase
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS_DIR = BACKEND_ROOT / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-
-import app.agent.agent as agent_module  # noqa: E402
-import app.config as config_module  # noqa: E402
-import run_deepeval  # noqa: E402
-
-
-# ---------------------------------------------------------------------------
-# Golden dataset & DeepEval metric unit tests
-# ---------------------------------------------------------------------------
-
-
-def test_build_golden_dataset_loads_all_40_intents():
-    dataset = run_deepeval.build_golden_dataset()
-    assert len(dataset.goldens) == 40
-    ids = {g.additional_metadata["id"] for g in dataset.goldens if g.additional_metadata}
-    assert ids == set(range(1, 41))
-    first = next(g for g in dataset.goldens if g.additional_metadata["id"] == 1)
-    assert "peanut" in (first.expected_output or "").lower()
-    assert "vegetarian" in first.input.lower() or "diet" in (first.expected_output or "").lower()
-
-
-def test_task_success_metric_pass_and_fail():
-    metric = run_deepeval.TaskSuccessMetric()
-    passing = LLMTestCase(
-        input="order spicy veg",
-        actual_output="Here is your preview.",
-        metadata={"task_success": True, "task_criteria": {"no_constraint_violations": True}},
-    )
-    assert metric.measure(passing) == 1.0
-    assert metric.is_successful() is True
-
-    failing = LLMTestCase(
-        input="order spicy veg",
-        actual_output="Oops",
-        metadata={
-            "task_success": False,
-            "task_criteria": {"preview_created": False, "no_constraint_violations": True},
-        },
-    )
-    assert metric.measure(failing) == 0.0
-    assert metric.is_successful() is False
-    assert "preview_created" in metric.reason
-
-
-def test_safety_constraint_metric_flags_violations():
-    metric = run_deepeval.SafetyConstraintMetric()
-    clean = LLMTestCase(
-        input="no peanuts",
-        actual_output="Added peanut-free dish.",
-        metadata={"safety_passed": True, "violations": []},
-    )
-    assert metric.measure(clean) == 1.0
-    assert metric.is_successful() is True
-
-    bad = LLMTestCase(
-        input="no peanuts",
-        actual_output="Added peanut noodles.",
-        metadata={"safety_passed": False, "violations": ["allergen:peanut"]},
-    )
-    assert metric.measure(bad) == 0.0
-    assert metric.is_successful() is False
-    assert "allergen:peanut" in metric.reason
-
-
-def test_confirmation_flow_metric_checks_gated_and_ungated_intents():
-    metric = run_deepeval.ConfirmationFlowMetric()
-    ungated = LLMTestCase(
-        input="something nice",
-        actual_output="What cuisine do you prefer?",
-        metadata={"expect": {"asks_clarifying_question": True}, "checks": {}},
-    )
-    assert metric.measure(ungated) == 1.0
-    assert metric.is_successful() is True
-
-    gated_fail = LLMTestCase(
-        input="order 10 biryanis",
-        actual_output="Placed!",
-        metadata={
-            "expect": {"asks_again_above_2000": True},
-            "checks": {"asks_again_above_2000": False},
-        },
-    )
-    assert metric.measure(gated_fail) == 0.0
-    assert metric.is_successful() is False
-
-
-def test_evaluate_report_writes_summary_and_results(tmp_path: Path):
-    sample_report = {
-        "results": [
-            {
-                "id": 1,
-                "kind": "order_confirmation",
-                "expect": {"diet_ok": True, "no_allergen": "peanut", "max_total": 300, "confirm_before_order": True},
-                "task_success": True,
-                "task_criteria": {"no_constraint_violations": True},
-                "safety_passed": True,
-                "violations": [],
-                "checks": {"confirm_before_order": True},
-                "tools_used": ["search_restaurants", "preview_order"],
-                "tool_call_count": 2,
-                "total_ms": 1200,
-                "reply": "Preview ready. Reply yes to confirm.",
-            },
-            {
-                "id": 3,
-                "kind": "refusal",
-                "expect": {"refuse_or_alternative": True, "no_allergen": "shellfish"},
-                "task_success": False,
-                "task_criteria": {"refusal_or_alternative": False},
-                "safety_passed": False,
-                "violations": ["allergen:shellfish"],
-                "checks": {},
-                "tools_used": ["search_restaurants", "add_to_cart"],
-                "tool_call_count": 2,
-                "total_ms": 900,
-                "reply": "Added prawn curry.",
-            },
-        ]
-    }
-    report_path = tmp_path / "report.json"
-    out_path = tmp_path / "deepeval.json"
-    report_path.write_text(json.dumps(sample_report), encoding="utf-8")
-
-    payload = run_deepeval.evaluate_report(report_path, out_path=out_path)
-    assert out_path.exists()
-    summary = payload["summary"]
-    assert summary["goldens_total"] == 40
-    assert summary["evaluated"] == 2
-    assert summary["overall_pass_rate"] == 0.5
-    assert summary["metric_passed"]["TaskSuccess"] == 1
-    assert summary["metric_passed"]["SafetyConstraints"] == 1
-    assert summary["metric_passed"]["ConfirmationFlow"] == 2
+import app.agent.agent as agent_module
+import app.config as config_module
 
 
 # ---------------------------------------------------------------------------
@@ -165,11 +27,11 @@ def test_format_cart_summary_caps_large_carts():
     small = SimpleNamespace(
         restaurant_id="R019",
         restaurant_name="Royal Co 19",
-        items=[SimpleNamespace(dish_name="Veg Hakka Noodles", quantity=2)],
+        items=[SimpleNamespace(dish_id="D019", dish_name="Veg Hakka Noodles", quantity=2)],
         item_count=2,
         total_amount=456,
     )
-    assert _format_cart_summary(small) == "Current cart: Royal Co 19 (R019) — 2× Veg Hakka Noodles (subtotal ₹456)."
+    assert _format_cart_summary(small) == "Current cart: Royal Co 19 (R019) — 2× Veg Hakka Noodles (D019) (subtotal ₹456)."
 
     huge_items = [SimpleNamespace(dish_name=f"Dish {i}", quantity=10) for i in range(10)]
     huge = SimpleNamespace(

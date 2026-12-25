@@ -21,6 +21,7 @@ from app.models import (
     VegType,
     utc_now,
 )
+from app.models.commerce import OrderDeliveryNote
 from app.schemas import OrderItemRead, OrderPreviewRead, OrderRead, PlaceOrderRequest
 from app.services.cart import _load_cart_rows, _serialize_cart_lines
 from app.services.guardrails import ensure_restaurant_open, estimate_eta_mins, validate_dish_for_user
@@ -88,6 +89,7 @@ def _build_order_read_from(
         restaurant_id=order.restaurant_id,
         restaurant_name=restaurant_name,
         restaurant_cuisine=restaurant_cuisine,
+        delivery_instructions=order.delivery_note.instructions if order.delivery_note else "",
         status=compute_order_status(order),
         total_amount=order.total_amount,
         eta_mins=order.eta_mins,
@@ -288,6 +290,8 @@ async def place_order(
         eta_mins=estimate_eta_mins(user, restaurant, max_prep),
         created_at=now,
     )
+    if instructions := payload.delivery_instructions.strip():
+        order.delivery_note = OrderDeliveryNote(instructions=instructions)
     session.add(order)
     await session.flush()
 
