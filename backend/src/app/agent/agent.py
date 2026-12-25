@@ -108,7 +108,7 @@ _PLANNING_ENDING_RE = re.compile(
     re.IGNORECASE,
 )
 _CONDITIONAL_OFFER_RE = re.compile(
-    r"\b(?:let me know|tell me|once you|when you|for you)\b",
+    r"\b(?:let me know|tell me|once you|when you)\b",
     re.IGNORECASE,
 )
 _SYNTHESIS_SYSTEM_PROMPT = """You are Genie, Twiggy's food-ordering assistant. Write the final user-facing answer now using only the conversation and tool results provided. Do not call tools and do not invent facts.
@@ -207,11 +207,11 @@ def _extract_usage(msg: Any) -> dict[str, Any] | None:
     return usage
 
 
-def _record_usage(records: dict[str, dict[str, Any]], msg: Any, fallback_key: str) -> None:
+def _record_usage(records: dict[str, dict[str, Any]], msg: Any, step_key: str) -> None:
     usage = _extract_usage(msg)
     if not usage:
         return
-    key = str(getattr(msg, "id", None) or fallback_key)
+    key = step_key
     previous = records.get(key)
     if previous is None:
         records[key] = usage
@@ -307,7 +307,7 @@ _cached_mcp_tools: list[Any] | None = None
 
 async def _load_mcp_tools(client: Client) -> list[Any]:
     global _cached_mcp_tools
-    if _cached_mcp_tools is None:
+    if not _cached_mcp_tools:
         _cached_mcp_tools = list(await client.list_tools())
     return [make_mcp_tool_retryable(await as_langchain_tool(tool, client)) for tool in _cached_mcp_tools]
 
@@ -389,7 +389,14 @@ async def stream_agent_events(
 ) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
     """Stream structured SSE-ready (event, payload) tuples from the compiled agent."""
     started_at = time.perf_counter()
-    active_user_id = str(user.id) if user is not None else str(decode_access_token(token))
+    active_user = user
+    active_user_id = str(active_user.id) if active_user is not None else str(decode_access_token(token))
+    if active_user is None:
+        try:
+            async with async_session_factory() as session:
+                active_user = await get_user_by_id(session, active_user_id)
+        except Exception:
+            logger.debug("Genie could not preload user for stream thread=%s", public_thread_id, exc_info=True)
     config = {
         "configurable": {"thread_id": scoped_thread_id},
         "run_name": "genie_turn",
@@ -422,7 +429,7 @@ async def stream_agent_events(
     yield ("meta", {"thread_id": public_thread_id})
 
     async with compiled_agent(
-        token, checkpointer=checkpointer, store=store, user=user
+        token, checkpointer=checkpointer, store=store, user=active_user
     ) as agent:
         async for mode, data in agent.astream(
             agent_input,
@@ -433,8 +440,11 @@ async def stream_agent_events(
             if mode == "messages":
                 if not isinstance(data, tuple) or len(data) != 2:
                     continue
-                chunk, _metadata = data
+                chunk, metadata = data
                 if not isinstance(chunk, AIMessageChunk):
+                    continue
+                node = metadata.get("langgraph_node") if isinstance(metadata, dict) else None
+                if node is not None and node != "model":
                     continue
                 saw_chunk_in_turn = True
                 _record_usage(usage_records, chunk, f"call-{usage_turn_index}")
@@ -469,7 +479,7 @@ async def stream_agent_events(
                             # Middleware replies arrive as complete messages rather than token chunks.
                             if not saw_chunk_in_turn and not msg.tool_calls:
                                 text = _extract_text(msg.content)
-                                if text:
+                                if text and not _LIMIT_MESSAGE_RE.search(text):
                                     visible_reply_parts.append(text)
                                     yield ("token", {"text": text})
                             if saw_chunk_in_turn or _extract_usage(msg):
@@ -481,7 +491,12 @@ async def stream_agent_events(
                                 else None
                             )
                             if isinstance(preview, dict):
-                                yield ("preview", {"preview": preview})
+                                payload = (
+                                    {**preview, "confirmed_once": True}
+                                    if msg.response_metadata.get("confirmed_once")
+                                    else preview
+                                )
+                                yield ("preview", {"preview": payload})
                         if isinstance(msg, AIMessage) and msg.tool_calls:
                             for tc in msg.tool_calls:
                                 call_id = str(tc.get("id") or tc.get("name", "tool"))
@@ -572,7 +587,7 @@ async def stream_agent_events(
             )
             partial_reply = strip_invisible_and_normalize(visible_reply[-2000:])
             synthesis_request = (
-                f"User profile (hard constraints):\n{_format_user_context(user).strip() if user is not None else '(see transcript)'}\n\n"
+                f"User profile (hard constraints):\n{_format_user_context(active_user).strip() if active_user is not None else '(see transcript)'}\n\n"
                 f"User's latest message:\n{last_user}\n\n"
                 f"Conversation and tool results:\n{transcript[:14000]}\n\n"
                 f"Partial user-visible reply (may be incomplete):\n{partial_reply or '(empty)'}\n\n"
@@ -597,6 +612,17 @@ async def stream_agent_events(
                     separator = "\n\n" if visible_reply else ""
                     display_text = f"{separator}{synthesized}"
                     visible_reply_parts.append(display_text)
+                    if hasattr(agent, "aupdate_state"):
+                        try:
+                            await agent.aupdate_state(
+                                config, {"messages": [AIMessage(content=synthesized)]}
+                            )
+                        except Exception:
+                            logger.debug(
+                                "Genie could not persist synthesized reply thread=%s",
+                                public_thread_id,
+                                exc_info=True,
+                            )
                     yield ("token", {"text": display_text})
             except Exception:
                 logger.exception("Genie fallback synthesis failed thread=%s", public_thread_id)

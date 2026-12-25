@@ -31,8 +31,14 @@ logger = logging.getLogger("app.http")
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting Twiggy Commerce API + MCP server + Genie agent")
-    await asyncio.to_thread(get_injection_detector)
-    logger.info("Prompt-injection detector ready")
+    try:
+        await asyncio.to_thread(get_injection_detector)
+        logger.info("Prompt-injection detector ready")
+    except Exception:
+        logger.warning(
+            "Prompt-injection detector unavailable at startup; continuing fail-open",
+            exc_info=True,
+        )
     await init_db()
     async with mcp_app.lifespan(app), agent_lifespan() as (checkpointer,store):
         app.state.checkpointer = checkpointer

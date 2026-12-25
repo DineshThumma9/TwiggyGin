@@ -4,13 +4,13 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain.agents.middleware import (
     AgentMiddleware,
-    ContextEditingMiddleware,
     HumanInTheLoopMiddleware,
     ModelCallLimitMiddleware,
     ModelRequest,
@@ -73,6 +73,23 @@ USER_BLOCK_REFUSAL = (
 )
 
 
+def _extract_tool_text(msg: ToolMessage) -> str:
+    """Extract raw text from a ToolMessage without stripping invisible characters."""
+    if isinstance(msg.content, str):
+        return msg.content
+    text = _extract_text(msg.content)
+    if text:
+        return text
+    artifact = getattr(msg, "artifact", None)
+    if isinstance(artifact, dict) and "structured_content" in artifact:
+        return json.dumps(
+            artifact["structured_content"],
+            ensure_ascii=False,
+            default=str,
+        )
+    return "[]"
+
+
 def _normalize_tool_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
     """Ensure every ToolMessage has a string content payload accepted by Groq and others.
 
@@ -90,24 +107,11 @@ def _normalize_tool_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
         if not isinstance(msg, ToolMessage):
             normalized.append(msg)
             continue
-        if isinstance(msg.content, str):
-            cleaned = strip_invisible_and_normalize(msg.content)
-            normalized.append(
-                msg if cleaned == msg.content else msg.model_copy(update={"content": cleaned})
-            )
-            continue
-        text = _extract_text(msg.content)
-        if not text:
-            artifact = getattr(msg, "artifact", None)
-            if isinstance(artifact, dict) and "structured_content" in artifact:
-                text = json.dumps(
-                    artifact["structured_content"],
-                    ensure_ascii=False,
-                    default=str,
-                )
-            else:
-                text = "[]"
-        normalized.append(msg.model_copy(update={"content": strip_invisible_and_normalize(text)}))
+        text = _extract_tool_text(msg)
+        cleaned = strip_invisible_and_normalize(text)
+        normalized.append(
+            msg if cleaned == msg.content else msg.model_copy(update={"content": cleaned})
+        )
     return normalized
 
 
@@ -144,16 +148,21 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
         self.tool_flag_threshold = tool_flag_threshold
         self._clean_tool_hashes: set[str] = set()
         self._clean_human_hashes: set[str] = set()
+        self._cache_lock = threading.Lock()
 
     @staticmethod
     def _text_hash(text: str) -> str:
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
-    @staticmethod
-    def _remember_clean(cache: set[str], key: str, max_size: int = 512) -> None:
-        if len(cache) >= max_size:
-            cache.clear()
-        cache.add(key)
+    def _is_cached_clean(self, cache: set[str], key: str) -> bool:
+        with self._cache_lock:
+            return key in cache
+
+    def _remember_clean(self, cache: set[str], key: str, max_size: int = 512) -> None:
+        with self._cache_lock:
+            if len(cache) >= max_size:
+                cache.clear()
+            cache.add(key)
 
     def _get_detector(self) -> Any | None:
         global _detector_retry_after
@@ -191,7 +200,7 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
             human_text = _extract_text(human_msg.content)
             if human_text:
                 hkey = self._text_hash(human_text)
-                if hkey not in self._clean_human_hashes:
+                if not self._is_cached_clean(self._clean_human_hashes, hkey):
                     result = detector.inspect(human_text, threshold=self.user_block_threshold)
                     if result.is_attack:
                         logger.warning(
@@ -209,11 +218,11 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
         for idx, msg in enumerate(updated):
             if not isinstance(msg, ToolMessage) or (msg.name or "") not in UNTRUSTED_TOOL_NAMES:
                 continue
-            tool_text = _extract_text(msg.content)
+            tool_text = _extract_tool_text(msg)
             if not tool_text or tool_text.startswith("<untrusted_data"):
                 continue
             tkey = self._text_hash(tool_text)
-            if tkey in self._clean_tool_hashes:
+            if self._is_cached_clean(self._clean_tool_hashes, tkey):
                 continue
             result = detector.inspect(tool_text, threshold=self.tool_flag_threshold)
             if result.is_attack:
@@ -349,20 +358,59 @@ def make_mcp_tool_retryable(tool: Any) -> Any:
     return tool
 
 
+_shared_prompt_injection_guard = PromptInjectionGuardMiddleware()
+
+
+class _CheckoutModelCallLimitMiddleware(ModelCallLimitMiddleware):
+    """Allow CheckoutMiddleware's zero-LLM cart preview/reply transitions past the cap."""
+
+    def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        messages = state.get("messages", [])
+        if messages and isinstance(messages[-1], ToolMessage):
+            latest = messages[-1]
+            if latest.name == "preview_order" or (
+                latest.name == "add_to_cart" and latest.status == "success"
+            ):
+                return None
+        return super().before_model(state, runtime)
+
+
+class _CheckoutToolCallLimitMiddleware(ToolCallLimitMiddleware):
+    """Keep preview_order outside the 8-call cap so add_to_cart can always auto-preview."""
+
+    def _matches_tool_filter(self, tool_call: Any) -> bool:
+        if tool_call.get("name") == "preview_order":
+            return False
+        return super()._matches_tool_filter(tool_call)
+
+
+_DEFAULT_SUMMARY_MODELS: dict[str, str] = {
+    "groq": "llama-3.1-8b-instant",
+    "gemini": "gemini-2.0-flash-lite",
+    "openrouter": "openai/gpt-4o-mini",
+    "nvidia": "meta/llama-3.1-8b-instruct",
+    "mistral": "mistral-small-latest",
+    "cerebras": "llama3.1-8b",
+}
+
+
 def _get_middleware(user: User | None = None) -> list[Any]:
+    summary_model = settings.summary_model or _DEFAULT_SUMMARY_MODELS.get(
+        settings.llm_provider.lower()
+    )
     return [
         SummarizationMiddleware(
             trigger=("messages", 50),
             keep=("messages", 30),
             summary_prompt=_summary_prompt,
-            model=_get_model(settings.summary_model),
+            model=_get_model(summary_model),
         ),
-        ModelCallLimitMiddleware(
+        _CheckoutModelCallLimitMiddleware(
             thread_limit=40,
             run_limit=MODEL_RUN_LIMIT,
             exit_behavior="end",
         ),
-        ToolCallLimitMiddleware(
+        _CheckoutToolCallLimitMiddleware(
             thread_limit=50,
             run_limit=TOOL_RUN_LIMIT,
             exit_behavior="end",
@@ -396,8 +444,7 @@ def _get_middleware(user: User | None = None) -> list[Any]:
             max_delay=10.0,
             jitter=True,
         ),
-        ContextEditingMiddleware(),
-        # Normalize empty/invisible ToolMessages first, then screen with local INT8 ONNX.
+        # Screen raw messages first so invisible-tag smuggling is detected, then normalize for the LLM.
+        _shared_prompt_injection_guard,
         NormalizeToolMessagesMiddleware(),
-        PromptInjectionGuardMiddleware(),
     ]

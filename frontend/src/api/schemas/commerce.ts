@@ -50,6 +50,7 @@ export const orderPreviewSchema = z.object({
   requires_high_value_confirm: z.boolean(),
   high_value_threshold: z.number().int().positive(),
   expires_at: isoDateTimeSchema,
+  confirmed_once: z.boolean().optional(),
 })
 
 export const placeOrderRequestSchema = z.object({

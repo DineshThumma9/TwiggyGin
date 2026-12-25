@@ -14,13 +14,20 @@ import { PreviewCard } from '@/components/genie/PreviewCard'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import { ToolCallsCard } from '@/components/genie/ToolCallsCard'
 import { useGenieStore } from '@/stores/genie-store'
-import { useProfileStore } from '@/stores/profile-store'
+import { dietOptions, useProfileStore } from '@/stores/profile-store'
 import { cn, formatRupees } from '@/lib/utils'
 import { handleAppLinkClick } from '@/lib/navigation'
 
 const suggestionPrompts = [
   'Order me something spicy and vegetarian under ₹300 — no peanuts.',
   'Something sweet under ₹200',
+]
+
+const pageStarterPrompts = [
+  'Order me something spicy and vegetarian under ₹300 — no peanuts.',
+  'Something sweet under ₹200',
+  'Quick veg noodles under 30 min',
+  'Best-rated dinner near me within my budget',
 ]
 
 function GenieIcon() {
@@ -33,16 +40,64 @@ function GenieIcon() {
 
 function EmptyState({ floating }: { floating: boolean }) {
   const name = useProfileStore((state) => state.name)
+  const diet = useProfileStore((state) => state.diet)
+  const allergens = useProfileStore((state) => state.allergens)
+  const budget = useProfileStore((state) => state.defaultBudget)
+  const locality = useProfileStore((state) => state.locality)
   const sendPrompt = useGenieStore((state) => state.sendPrompt)
   const isThinking = useGenieStore((state) => state.isThinking)
+
   if (!floating) {
+    const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
     return (
-      <div className="flex items-start gap-3">
-        <GenieIcon />
-        <div className="space-y-2 text-[13px] leading-[18px]">
-          <p className="font-medium">Genie</p>
-          <p>What are you craving, {name}?</p>
-          <p className="text-ink-soft">Tell me what you’d like to eat, your budget, or how soon you need it.</p>
+      <div className="flex min-h-full flex-col items-center justify-center px-4 py-10 text-center">
+        <span className="flex size-14 items-center justify-center rounded-xl border border-line bg-card shadow-soft">
+          <RobotAvatar size={34} />
+        </span>
+        <h2 className="mt-4 text-xl font-semibold tracking-[-0.025em] text-ink sm:text-2xl">
+          What are you craving, {name}?
+        </h2>
+        <p className="mt-1.5 max-w-[44ch] text-sm leading-relaxed text-ink-soft">
+          Tell Genie what you’d like to eat, your budget, or how soon you need it.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs font-medium">
+          <span className="rounded-[6px] border border-line bg-card px-2.5 py-1 text-online">
+            {dietLabel}
+          </span>
+          {allergens.map((item) => (
+            <span
+              key={item}
+              className="rounded-[6px] border border-line bg-card px-2.5 py-1 text-amber"
+            >
+              No {item.replace('_', ' ')}
+            </span>
+          ))}
+          <span className="rounded-[6px] border border-line bg-card px-2.5 py-1 text-ink tabular-nums">
+            Under {formatRupees(budget)}
+          </span>
+          <span className="rounded-[6px] border border-line bg-card px-2.5 py-1 text-ink-soft">
+            {locality}
+          </span>
+        </div>
+
+        <div className="mt-6 grid w-full max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {pageStarterPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              disabled={isThinking}
+              onClick={() => void sendPrompt(prompt)}
+              className="group flex items-start gap-2.5 rounded-[8px] border border-line bg-card px-3.5 py-3 text-left text-[13px] leading-snug font-medium text-ink transition-colors hover:border-pine/50 hover:bg-mist disabled:opacity-60"
+            >
+              <Sparkles size={14} className="mt-0.5 shrink-0 text-amber" />
+              <span className="flex-1">{prompt}</span>
+              <ArrowRight
+                size={13}
+                className="mt-0.5 shrink-0 -translate-x-1 text-online opacity-0 transition duration-200 group-hover:translate-x-0 group-hover:opacity-100"
+              />
+            </button>
+          ))}
         </div>
       </div>
     )

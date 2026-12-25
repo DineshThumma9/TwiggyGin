@@ -9,10 +9,15 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResp
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import ValidationError
 
+from app.agent.events import _extract_text
 from app.models import User
 from app.schemas import OrderPreviewRead, OrderRead
 
-_YES = re.compile(r"yes(?:,? (?:please|confirm|place (?:the )?order))?[.!]?", re.I)
+_YES = re.compile(
+    r"(?:yes|yeah|yep|ok|okay|sure|confirm|go ahead|place (?:it|(?:the )?order))"
+    r"(?:,?\s*(?:please|confirm|go ahead|place (?:it|(?:the )?order)))*[.!]?",
+    re.I,
+)
 _NO = re.compile(r"(?:no(?:,? thanks)?|don['’]t order|cancel checkout)[.!]?", re.I)
 
 
@@ -41,11 +46,12 @@ def _preview_reply(preview: OrderPreviewRead) -> ModelResponse:
 
 def _confirmation(previous: AIMessage, user: HumanMessage) -> ModelResponse | None:
     pending = previous.response_metadata.get("checkout")
-    if not pending or not isinstance(user.content, str):
+    user_text = _extract_text(user.content).strip()
+    if not pending or not user_text:
         return None
-    if _NO.fullmatch(user.content.strip()):
+    if _NO.fullmatch(user_text):
         return _reply("I’ve stopped checkout. Your items are still in the cart.")
-    if not _YES.fullmatch(user.content.strip()):
+    if not _YES.fullmatch(user_text):
         return None
     preview = OrderPreviewRead.model_validate(pending)
     if preview.requires_high_value_confirm and not previous.response_metadata.get("confirmed_once"):
@@ -73,7 +79,13 @@ def _checkout_result(message: ToolMessage) -> ModelResponse | None:
     if message.status == "error":
         content = str(message.content or "")
         if message.name == "place_order":
-            if "cart_changed" in content or "cart changed" in content.lower():
+            lowered = content.lower()
+            if (
+                "cart_changed" in lowered
+                or "cart changed" in lowered
+                or "confirmation_expired" in lowered
+                or "confirmation expired" in lowered
+            ):
                 return _call("preview_order", {})
             return _reply("I couldn’t place the order. Please request a fresh cart preview.")
         if message.name == "preview_order" and (
@@ -94,48 +106,83 @@ def _checkout_result(message: ToolMessage) -> ModelResponse | None:
         return _reply("I couldn’t verify the order details. Please check your cart and orders.")
 
 
+def _prepare_model_call(messages: list[Any]) -> ModelResponse | None:
+    if not messages:
+        return None
+    latest = messages[-1]
+    if isinstance(latest, ToolMessage):
+        response = _checkout_result(latest)
+        if response:
+            return response
+    if isinstance(latest, HumanMessage):
+        if _extract_text(latest.content).strip().lower() == "show order preview":
+            return _call("preview_order", {})
+        if len(messages) >= 2 and isinstance(messages[-2], AIMessage):
+            response = _confirmation(messages[-2], latest)
+            if response:
+                return response
+    return None
+
+
+def _authorize_place_order(call: dict[str, Any], messages: list[Any]) -> ToolMessage | None:
+    if call["name"] != "place_order":
+        return None
+    if len(messages) >= 3:
+        preview, user, action = messages[-3:]
+        if (
+            isinstance(preview, AIMessage)
+            and isinstance(user, HumanMessage)
+            and isinstance(action, AIMessage)
+        ):
+            approved = _confirmation(preview, user)
+            if approved and approved.result[0].tool_calls:
+                expected = approved.result[0].tool_calls[0]["args"]
+                if len(action.tool_calls) == 1 and call["args"] == expected:
+                    return None
+    return ToolMessage(
+        content="A fresh preview and explicit confirmation are required.",
+        name="place_order",
+        tool_call_id=call["id"],
+        status="error",
+    )
+
+
 class CheckoutMiddleware(AgentMiddleware):
     """Only a new user turn answering the immediately preceding preview can order."""
 
     def __init__(self, user: User | None = None):
         self.user = user
 
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse:
+        response = _prepare_model_call(request.state["messages"])
+        if response:
+            return response
+        tools = [tool for tool in request.tools if getattr(tool, "name", None) != "place_order"]
+        return handler(request.override(tools=tools))
+
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
-        messages = request.state["messages"]
-        latest = messages[-1]
-        if isinstance(latest, ToolMessage):
-            response = _checkout_result(latest)
-            if response:
-                return response
-        if (
-            isinstance(latest, HumanMessage)
-            and len(messages) >= 2
-            and isinstance(messages[-2], AIMessage)
-        ):
-            response = _confirmation(messages[-2], latest)
-            if response:
-                return response
+        response = _prepare_model_call(request.state["messages"])
+        if response:
+            return response
         # The model handles all natural language and can request a preview.
         # Only this middleware can authorize place_order.
         tools = [tool for tool in request.tools if getattr(tool, "name", None) != "place_order"]
         return await handler(request.override(tools=tools))
 
+    def wrap_tool_call(self, request: Any, handler: Callable) -> Any:
+        call = request.tool_call
+        denied = _authorize_place_order(call, request.state["messages"])
+        if denied is not None:
+            return denied
+        return handler(request)
+
     async def awrap_tool_call(self, request: Any, handler: Callable) -> Any:
         call = request.tool_call
-        if call["name"] != "place_order":
-            return await handler(request)
-        messages = request.state["messages"]
-        if len(messages) >= 3:
-            preview, user, action = messages[-3:]
-            if isinstance(preview, AIMessage) and isinstance(user, HumanMessage) and isinstance(action, AIMessage):
-                approved = _confirmation(preview, user)
-                if approved and approved.result[0].tool_calls:
-                    expected = approved.result[0].tool_calls[0]["args"]
-                    if len(action.tool_calls) == 1 and call["args"] == expected:
-                        return await handler(request)
-        return ToolMessage(
-            content="A fresh preview and explicit confirmation are required.",
-            name="place_order", tool_call_id=call["id"], status="error",
-        )
+        denied = _authorize_place_order(call, request.state["messages"])
+        if denied is not None:
+            return denied
+        return await handler(request)

@@ -142,8 +142,9 @@ export function PreviewCard({
 
       {preview.requires_high_value_confirm && (
         <p className="mt-2.5 rounded-[6px] bg-warn-soft px-2.5 py-2 text-[11px] text-warn">
-          This order exceeds {formatRupees(preview.high_value_threshold)}. You’ll be asked to
-          confirm a second time before it is placed.
+          {preview.confirmed_once
+            ? `Final confirmation required: this order exceeds ${formatRupees(preview.high_value_threshold)}. Confirm once more to place the order.`
+            : `This order exceeds ${formatRupees(preview.high_value_threshold)}. You’ll be asked to confirm a second time before it is placed.`}
         </p>
       )}
 
@@ -164,7 +165,11 @@ export function PreviewCard({
           className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-pine px-3.5 text-xs font-semibold text-paper transition hover:bg-pine-soft disabled:opacity-50"
         >
           <Check size={13} />
-          {preview.requires_high_value_confirm ? 'Confirm high-value order' : 'Confirm order'}
+          {preview.requires_high_value_confirm
+            ? preview.confirmed_once
+              ? 'Confirm again to place order'
+              : 'Confirm high-value order'
+            : 'Confirm order'}
         </button>
         <button
           type="button"

@@ -37,10 +37,13 @@ dependencies = [
     "deepeval>=4.0.0",
     "onnxruntime>=1.32.0",
     "langchain-sarvam>=0.2.1",
+    "typer>=0.15.0",
+    "rich>=13.0.0",
 ]
 
 [project.scripts]
 app = "app:main"
+genie = "app.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13.0"]

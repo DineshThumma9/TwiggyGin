@@ -164,3 +164,87 @@ async def test_parallel_add_and_preview_model_response_is_serialized(
     done = await turn("yes")
     assert "Order" in "".join(data["text"] for name, data in done if name == "token")
     assert len((await session.exec(select(Order))).all()) == 1
+
+
+def test_checkout_confirmation_accepts_natural_replies_and_list_content():
+    from uuid import uuid4
+    from langchain_core.messages import HumanMessage, ToolMessage
+    from app.agent.checkout import _checkout_result, _confirmation
+
+    preview_meta = {
+        "confirmation_id": str(uuid4()),
+        "restaurant_id": "r1",
+        "restaurant_name": "Test Kitchen",
+        "items": [
+            {
+                "id": str(uuid4()),
+                "dish_id": "d1",
+                "restaurant_id": "r1",
+                "dish_name": "Dosa",
+                "quantity": 1,
+                "unit_price": 120,
+                "line_total": 120,
+                "veg_type": "veg",
+                "jain_friendly": True,
+                "spice_level": 1,
+                "allergens": [],
+            }
+        ],
+        "total_amount": 120,
+        "eta_mins": 25,
+        "requires_high_value_confirm": False,
+        "high_value_threshold": 1000,
+        "expires_at": "2030-01-01T00:00:00Z",
+    }
+    prev_ai = AIMessage(content="Reply yes to confirm.", response_metadata={"checkout": preview_meta})
+
+    for reply in ["ok", "okay", "sure", "yeah", "yep", "confirm", "go ahead", "yes, place it", "ok, go ahead"]:
+        resp = _confirmation(prev_ai, HumanMessage(content=reply))
+        assert resp is not None, f"Expected confirmation match for {reply!r}"
+        assert resp.result[0].tool_calls[0]["name"] == "place_order"
+
+    list_resp = _confirmation(prev_ai, HumanMessage(content=[{"type": "text", "text": "confirm"}]))
+    assert list_resp is not None
+    assert list_resp.result[0].tool_calls[0]["name"] == "place_order"
+
+    expired_resp = _checkout_result(
+        ToolMessage(
+            content="[confirmation_expired] Preview expired.",
+            name="place_order",
+            tool_call_id="t1",
+            status="error",
+        )
+    )
+    assert expired_resp is not None
+    assert expired_resp.result[0].tool_calls[0]["name"] == "preview_order"
+
+
+def test_checkout_middleware_sync_hooks_and_show_order_preview_intercept():
+    from types import SimpleNamespace
+    from langchain_core.messages import HumanMessage
+    from app.agent.checkout import CheckoutMiddleware
+
+    mw = CheckoutMiddleware()
+    llm_called = False
+
+    def sync_handler(_req):
+        nonlocal llm_called
+        llm_called = True
+        return SimpleNamespace(result=[AIMessage(content="from llm")])
+
+    req = SimpleNamespace(
+        state={"messages": [HumanMessage(content="Show order preview")]},
+        tools=[],
+        override=lambda **kw: SimpleNamespace(tools=kw["tools"], state={"messages": []}),
+    )
+    resp = mw.wrap_model_call(req, sync_handler)
+    assert llm_called is False
+    assert resp.result[0].tool_calls[0]["name"] == "preview_order"
+
+    tool_req = SimpleNamespace(
+        tool_call={"id": "p1", "name": "place_order", "args": {"confirmation_id": "x"}},
+        state={"messages": [HumanMessage(content="yes")]},
+    )
+    denied = mw.wrap_tool_call(tool_req, lambda _r: "should-not-run")
+    assert denied.status == "error"
+    assert "confirmation" in denied.content.lower()
