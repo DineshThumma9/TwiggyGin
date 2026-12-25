@@ -472,7 +472,11 @@ async def stream_agent_events(
                     yield ("interrupt", {"interrupts": interrupts})
 
                 for node_name, update in data.items():
-                    if node_name == "__interrupt__" or not isinstance(update, dict):
+                    if (
+                        node_name == "__interrupt__"
+                        or node_name.startswith("SummarizationMiddleware")
+                        or not isinstance(update, dict)
+                    ):
                         continue
                     messages = update.get("messages")
                     if not messages:

@@ -1142,3 +1142,67 @@ async def test_stream_agent_events_deduplicates_usage_with_mismatched_msg_ids(mo
 
 
 
+
+async def test_stream_agent_events_ignores_summarization_middleware_updates(monkeypatch):
+    class FakeAgent:
+        async def astream(self, agent_input, config, stream_mode, context=None):
+            yield (
+                "updates",
+                {
+                    "SummarizationMiddleware.before_model": {
+                        "messages": [
+                            ToolMessage(
+                                content='{"old": true}',
+                                name="search_restaurants",
+                                tool_call_id="old-call-1",
+                            ),
+                            AIMessage(content="Summary of prior turns"),
+                        ]
+                    }
+                },
+            )
+            yield (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content='{"ok": true}',
+                                name="add_to_cart",
+                                tool_call_id="real-call-1",
+                            )
+                        ]
+                    }
+                },
+            )
+            yield (
+                "updates",
+                {
+                    "model": {
+                        "messages": [AIMessage(content="Added to cart.")]
+                    }
+                },
+            )
+
+    @asynccontextmanager
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+        yield FakeAgent()
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-10")
+
+    events = [
+        event
+        async for event in agent_module.stream_agent_events(
+            token="tok-10",
+            scoped_thread_id="user-10:t-10",
+            public_thread_id="t-10",
+            message="Book it",
+        )
+    ]
+
+    tool_ends = [payload["name"] for name, payload in events if name == "tool_end"]
+    tokens = "".join(payload["text"] for name, payload in events if name == "token")
+    assert tool_ends == ["add_to_cart"]
+    assert "Summary of prior turns" not in tokens
+    assert "Added to cart." in tokens
