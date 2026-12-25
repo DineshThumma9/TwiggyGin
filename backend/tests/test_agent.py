@@ -360,7 +360,61 @@ async def test_stream_agent_events_resumes_with_command_for_decisions(monkeypatc
     assert [name for name, _ in events] == ["meta", "token", "done"]
 
 
-def test_hitl_middleware_allows_reject_for_place_and_cancel_order(monkeypatch):
+def test_limit_tool_batch_keeps_safe_reads_parallel_and_serializes_mutations():
+    from app.agent.middleware import _limit_tool_batch
+
+    def ai(*calls):
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {"name": name, "args": {}, "id": f"call-{name}-{idx}"}
+                for idx, name in enumerate(calls)
+            ],
+        )
+
+    safe = ai("search_restaurants", "get_menu")
+    assert [tc["name"] for tc in _limit_tool_batch([safe])[0].tool_calls] == [
+        "search_restaurants",
+        "get_menu",
+    ]
+
+    checkout_race = ai("add_to_cart", "preview_order")
+    limited = _limit_tool_batch([checkout_race])[0]
+    assert [tc["name"] for tc in limited.tool_calls] == ["add_to_cart"]
+
+    mixed = ai("search_restaurants", "add_to_cart", "preview_order")
+    limited_mixed = _limit_tool_batch([mixed])[0]
+    assert [tc["name"] for tc in limited_mixed.tool_calls] == ["add_to_cart"]
+
+    two_mutations = ai("add_to_cart", "cancel_order")
+    assert [tc["name"] for tc in _limit_tool_batch([two_mutations])[0].tool_calls] == [
+        "add_to_cart"
+    ]
+
+
+async def test_safe_tool_batch_middleware_rewrites_model_response():
+    from langchain.agents.middleware import ModelResponse
+
+    async def handler(_request):
+        return ModelResponse(
+            result=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"name": "add_to_cart", "args": {"dish_id": "D1"}, "id": "a"},
+                        {"name": "preview_order", "args": {}, "id": "p"},
+                    ],
+                )
+            ]
+        )
+
+    mw = middleware_module.SafeToolBatchMiddleware()
+    response = await mw.awrap_model_call(None, handler)
+    calls = response.result[0].tool_calls
+    assert [(call["name"], call["id"]) for call in calls] == [("add_to_cart", "a")]
+
+
+def test_checkout_and_cancel_order_use_separate_confirmation_flows(monkeypatch):
     fake_model = SimpleNamespace(_llm_type="fake-chat", with_retry=lambda **_kwargs: object())
     monkeypatch.setattr(middleware_module, "_get_model", lambda *args, **kwargs: fake_model)
 
@@ -368,9 +422,9 @@ def test_hitl_middleware_allows_reject_for_place_and_cancel_order(monkeypatch):
     hitl = next(
         mw for mw in middlewares if isinstance(mw, middleware_module.HumanInTheLoopMiddleware)
     )
-    assert "reject" in hitl.interrupt_on["place_order"]["allowed_decisions"]
+    assert any(isinstance(m, middleware_module.CheckoutMiddleware) for m in middlewares)
+    assert "place_order" not in hitl.interrupt_on
     assert "reject" in hitl.interrupt_on["cancel_order"]["allowed_decisions"]
-    assert hitl.interrupt_on["place_order"]["allowed_decisions"] == ["approve", "reject"]
     assert hitl.interrupt_on["cancel_order"]["allowed_decisions"] == ["approve", "reject"]
 
     model_limit = next(
@@ -388,6 +442,56 @@ def test_hitl_middleware_allows_reject_for_place_and_cancel_order(monkeypatch):
 
     assert isinstance(middlewares[-2], middleware_module.NormalizeToolMessagesMiddleware)
     assert isinstance(middlewares[-1], middleware_module.PromptInjectionGuardMiddleware)
+
+    model_retry = next(
+        mw for mw in middlewares if isinstance(mw, middleware_module.ModelRetryMiddleware)
+    )
+    tool_retry = next(
+        mw for mw in middlewares if isinstance(mw, middleware_module.ToolRetryMiddleware)
+    )
+    assert model_retry.max_retries == settings.model_max_retries
+    assert model_retry.on_failure == "error"
+    assert tool_retry.max_retries == settings.tool_max_retries
+    assert tool_retry.on_failure == "continue"
+    assert set(tool_retry._tool_filter) == set(middleware_module.RETRYABLE_TOOL_NAMES)
+    assert "add_to_cart" not in tool_retry._tool_filter
+    assert "place_order" not in tool_retry._tool_filter
+
+
+async def test_mcp_tool_transport_errors_surface_to_retry_middleware():
+    from langchain_core.tools import StructuredTool, ToolException
+
+    async def transport_failure():
+        try:
+            raise ConnectionError("boom")
+        except ConnectionError as exc:
+            raise ToolException(
+                "MCP tool 'search_restaurants' failed with ConnectionError. "
+                "The server may be unavailable; retry or continue without it."
+            ) from exc
+
+    async def business_failure():
+        raise ToolException("[guardrail_error] Not allowed.")
+
+    transport_tool = StructuredTool.from_function(
+        coroutine=transport_failure,
+        name="search_restaurants",
+        description="search",
+        handle_tool_error=lambda exc: str(exc),
+    )
+    business_tool = StructuredTool.from_function(
+        coroutine=business_failure,
+        name="add_to_cart",
+        description="add",
+        handle_tool_error=lambda exc: str(exc),
+    )
+    middleware_module.make_mcp_tool_retryable(transport_tool)
+    middleware_module.make_mcp_tool_retryable(business_tool)
+
+    with pytest.raises(middleware_module.MCPTransportError):
+        await transport_tool.ainvoke({})
+    result = await business_tool.ainvoke({})
+    assert "guardrail_error" in result
 
 
 def test_get_model_caches_client_instances(monkeypatch):

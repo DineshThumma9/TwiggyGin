@@ -227,6 +227,7 @@ dependencies = [
     { name = "langchain-nvidia-ai-endpoints" },
     { name = "langchain-ollama" },
     { name = "langchain-openai" },
+    { name = "langchain-sarvam" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-postgres" },
     { name = "ollama" },
@@ -265,6 +266,7 @@ requires-dist = [
     { name = "langchain-nvidia-ai-endpoints", specifier = ">=1.5.0" },
     { name = "langchain-ollama", specifier = ">=1.2.0" },
     { name = "langchain-openai", specifier = ">=1.8.11" },
+    { name = "langchain-sarvam", specifier = ">=0.2.1" },
     { name = "langgraph", specifier = ">=1.3.5" },
     { name = "langgraph-checkpoint-postgres", specifier = ">=3.3.0" },
     { name = "ollama", specifier = ">=0.6.5" },
@@ -1764,6 +1766,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a2/5c/94ffa0c0b9445ac284bf7c0aebf2fa3a32bdf27c20aaf2f061746375b670/langchain_protocol-0.0.22.tar.gz", hash = "sha256:61267bc9f478c9df35ccdafd9fdf556b2698435232d59def54b3809bb02585bb", size = 6508, upload-time = "2026-11-19T15:47:56.068Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/0a/e96b6ca3b5a7d91af31fd82aee42e65beb6bbe884587e27df5460feee486/langchain_protocol-0.0.22-py3-none-any.whl", hash = "sha256:d264998a507b735320c15a7b366051cbf41e21f771bea1b03a911f2c58af02e7", size = 7579, upload-time = "2026-11-19T15:47:55.109Z" },
+]
+
+[[package]]
+name = "langchain-sarvam"
+version = "0.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "langchain-core" },
+    { name = "pydantic" },
+    { name = "sarvamai" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/25/f2/2f8433e05ae201cbd8c2e3512bf32e8a9f4686ab6cb4b80c8a1526ffc001/langchain_sarvam-0.2.1.tar.gz", hash = "sha256:a1c1a7f4cd9087a1268d9520e7355020211fe8259097a84a89a538dcfee7dd06", size = 29881, upload-time = "2026-12-15T10:00:12.097Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/4c/6763eeb1ad7ac5ae13026f553c10e8983cd3a105f6620222070021864b21/langchain_sarvam-0.2.1-py3-none-any.whl", hash = "sha256:80d36fc8121ae4c89458880225b171b4d548a4e1f52592e23b6c73271e0840e1", size = 20863, upload-time = "2026-12-15T10:00:10.948Z" },
 ]
 
 [[package]]
@@ -3366,6 +3382,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/af/9e/418094adaee6b056ce199051b255448ed872829051e341b2294c80da0977/rpds_py-2026.9.1-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:1c2d1f6da5128eabf34e963d7163a818846075a52568250d006c4c953b40f903", size = 582764, upload-time = "2026-10-04T16:31:36.665Z" },
     { url = "https://files.pythonhosted.org/packages/3d/9b/1698ebf6b840ddfe8b472198abbed6ace35c6e398faeecd6c47dae742a4e/rpds_py-2026.9.1-cp315-cp315t-win32.whl", hash = "sha256:5c6ee90dee3e85e055ddfd502d611643d9b0fd94c818220bda84ec3dacd9b27b", size = 203795, upload-time = "2026-10-04T16:31:38.53Z" },
     { url = "https://files.pythonhosted.org/packages/8a/e2/91f70d804c61f8eac39a417e82aa1024f655ab9e8bdd7393b196242bc41b/rpds_py-2026.9.1-cp315-cp315t-win_amd64.whl", hash = "sha256:fe5ad0664ec772b02c45859041aa17655709cced7a31005817fbbbd988c25567", size = 223037, upload-time = "2026-10-04T16:31:40.468Z" },
+]
+
+[[package]]
+name = "sarvamai"
+version = "0.1.52"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+    { name = "typing-extensions" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/38/5a/c24784bbc524748957dc08874120a37f685230d74c4fa15a4237e2c361ca/sarvamai-0.1.52.tar.gz", hash = "sha256:5360af6b2c6ff482b1747a2842effd9df24d4227a2de38586f0f2e1de4c7be22", size = 358598, upload-time = "2026-12-21T10:40:40.376Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b2/df/7fc5e1355e0249a12051eaa1fa7bcccda4be33a1d01b710317f8b8bf36d5/sarvamai-0.1.52-py3-none-any.whl", hash = "sha256:810f9d25769ea7261eb4aad6c12fa79d2f68f77a40f35e66b9675fe1c0a6009c", size = 737189, upload-time = "2026-12-21T10:40:38.897Z" },
 ]
 
 [[package]]

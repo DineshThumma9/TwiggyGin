@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: twiggy-backend
+    runtime: docker
+    region: singapore
+    plan: 1c-2g # 1 CPU, 2 GB RAM ($25/mo)
+    rootDir: backend # Change or remove if Dockerfile is at repo root
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health # Make sure this route returns 200 OK
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: twiggy-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: HF_HUB_OFFLINE
+        value: "1"
+      - key: CORS_ORIGINS
+        sync: false # Set to your Vercel URL in Render Dashboard
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false # Optional fallback
+
+databases:
+  - name: twiggy-db
+    databaseName: twiggy
+    user: twiggy
+    region: singapore # Must match web service region for internal network
+    plan: 0.1c-256mb # Basic-256mb ($6/mo)
+    diskSizeGB: 1 # $0.30/mo
+    postgresMajorVersion: "17"

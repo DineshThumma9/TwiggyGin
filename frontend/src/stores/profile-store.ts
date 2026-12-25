@@ -149,9 +149,14 @@ export const useProfileStore = create<ProfileState>()(
     {
       name: 'twiggy-genie-profile',
       partialize: (state) => ({
+        name: state.name,
+        email: state.email,
+        city: state.city,
+        locality: state.locality,
         diet: state.diet,
         allergens: state.allergens,
         defaultBudget: state.defaultBudget,
+        isAuthenticated: state.isAuthenticated,
       }),
     },
   ),

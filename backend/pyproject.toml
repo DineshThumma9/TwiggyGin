@@ -36,6 +36,7 @@ dependencies = [
     "langchain-google-genai>=4.6.1",
     "deepeval>=4.0.0",
     "onnxruntime>=1.32.0",
+    "langchain-sarvam>=0.2.1",
 ]
 
 [project.scripts]

@@ -18,6 +18,7 @@ from langchain_mistralai import ChatMistralAI
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
+from langchain_sarvam import ChatSarvam
 
 from ..config import settings
 
@@ -99,6 +100,13 @@ models =   {
     max_tokens=settings.llm_max_tokens,
 ),
 "nvidia": _nvidia_model,
+"sarvam": lambda model_name: ChatSarvam(
+    model=model_name,
+    api_key=settings.sarvam_api_key,
+    max_tokens=settings.llm_max_tokens,
+    streaming=True,
+    model_kwargs={"request_options": {"timeout_in_seconds": settings.llm_timeout}},
+),
 "huggingface": lambda model_name: ChatHuggingFace(
     llm=HuggingFaceEndpoint(
         repo_id=model_name,

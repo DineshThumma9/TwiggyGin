@@ -52,7 +52,12 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'twiggy-genie-ui',
-      partialize: (state) => ({ sidebarCollapsed: state.sidebarCollapsed }),
+      partialize: (state) => ({
+        activePage: state.activePage,
+        selectedRestaurantId: state.selectedRestaurantId,
+        sidebarCollapsed: state.sidebarCollapsed,
+        genieWindowOpen: state.genieWindowOpen,
+      }),
     },
   ),
 )

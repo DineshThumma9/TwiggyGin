@@ -440,7 +440,7 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: 'twiggy-genie-cart',
-      partialize: (state) => ({ lines: state.lines, orders: state.orders }),
+      partialize: (state) => ({ lines: state.lines, orders: state.orders, preview: state.preview }),
     },
   ),
 )

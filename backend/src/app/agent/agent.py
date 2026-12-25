@@ -23,7 +23,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 
 from app.agent.events import _extract_text, _serialize_interrupts, _summarize_tool_detail
-from app.agent.middleware import _get_middleware
+from app.agent.middleware import _get_middleware, make_mcp_tool_retryable
 from app.agent.models import _get_model
 from app.agent.prompts import (
     _format_user_context,
@@ -105,6 +105,10 @@ _PLANNING_ENDING_RE = re.compile(
     r"(let me|i'll|i will|i'm going to|let's)\s+"
     r"(check|look|see|try|search|find|broaden|refine|pull up|verify|compare|review|browse|gather|inspect)"
     r"[^.?!]*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_CONDITIONAL_OFFER_RE = re.compile(
+    r"\b(?:let me know|tell me|once you|when you|for you)\b",
     re.IGNORECASE,
 )
 _SYNTHESIS_SYSTEM_PROMPT = """You are Genie, Twiggy's food-ordering assistant. Write the final user-facing answer now using only the conversation and tool results provided. Do not call tools and do not invent facts.
@@ -305,7 +309,7 @@ async def _load_mcp_tools(client: Client) -> list[Any]:
     global _cached_mcp_tools
     if _cached_mcp_tools is None:
         _cached_mcp_tools = list(await client.list_tools())
-    return [await as_langchain_tool(tool, client) for tool in _cached_mcp_tools]
+    return [make_mcp_tool_retryable(await as_langchain_tool(tool, client)) for tool in _cached_mcp_tools]
 
 
 @asynccontextmanager
@@ -328,7 +332,13 @@ async def compiled_agent(
             active_user = await get_user_by_id(session, user_id)
 
     async with AsyncExitStack() as stack:
-        client = await stack.enter_async_context(Client(transport))
+        client = await stack.enter_async_context(
+            Client(
+                transport,
+                timeout=settings.tool_timeout,
+                init_timeout=settings.tool_init_timeout,
+            )
+        )
         active_checkpointer = checkpointer
         if active_checkpointer is None:
             active_checkpointer = await stack.enter_async_context(
@@ -357,7 +367,7 @@ async def compiled_agent(
         agent = create_agent(
             model=_get_model(),
             tools=[*tools, remember_preference, forget_preference],
-            middleware=_get_middleware(),
+            middleware=_get_middleware(active_user),
             system_prompt=_get_prompt(active_user, memories, cart=cart),
             checkpointer=active_checkpointer,
             store=active_store,
@@ -456,9 +466,22 @@ async def stream_agent_events(
                     for msg in messages:
                         if isinstance(msg, (AIMessage, AIMessageChunk)):
                             _record_usage(usage_records, msg, f"call-{usage_turn_index}")
+                            # Middleware replies arrive as complete messages rather than token chunks.
+                            if not saw_chunk_in_turn and not msg.tool_calls:
+                                text = _extract_text(msg.content)
+                                if text:
+                                    visible_reply_parts.append(text)
+                                    yield ("token", {"text": text})
                             if saw_chunk_in_turn or _extract_usage(msg):
                                 usage_turn_index += 1
                                 saw_chunk_in_turn = False
+                            preview = (
+                                msg.response_metadata.get("checkout")
+                                if isinstance(msg.response_metadata, dict)
+                                else None
+                            )
+                            if isinstance(preview, dict):
+                                yield ("preview", {"preview": preview})
                         if isinstance(msg, AIMessage) and msg.tool_calls:
                             for tc in msg.tool_calls:
                                 call_id = str(tc.get("id") or tc.get("name", "tool"))
@@ -524,11 +547,16 @@ async def stream_agent_events(
             logger.debug("Genie could not read final state thread=%s", public_thread_id, exc_info=True)
 
         effective_reply = visible_reply or last_ai_text
+        trailing_sentence = re.split(r"[.?!]\s+", effective_reply.strip())[-1] if effective_reply else ""
+        planning_cutoff = bool(
+            _PLANNING_ENDING_RE.search(effective_reply)
+            and not _CONDITIONAL_OFFER_RE.search(trailing_sentence)
+        )
         needs_synthesis = (
             not effective_reply
             or bool(_LIMIT_MESSAGE_RE.search(effective_reply))
             or bool(_LIMIT_MESSAGE_RE.search(last_ai_text))
-            or bool(_PLANNING_ENDING_RE.search(effective_reply))
+            or planning_cutoff
         )
         if needs_synthesis and not saw_interrupt:
             transcript = strip_invisible_and_normalize(_synthesis_transcript(state_messages))

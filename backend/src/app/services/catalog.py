@@ -6,9 +6,11 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.exceptions import NotFoundError
-from app.models import DietType, Dish, Restaurant, User, VegType, normalize_allergens
+from app.models import DietType, Dish, Restaurant, User, VegType
 from app.schemas import CatalogDishRead, DishRead, MenuResponse, RestaurantRead
 from app.services.guardrails import (
+    effective_allergens,
+    effective_diet,
     estimate_eta_mins,
     estimate_travel_mins,
     haversine_km,
@@ -105,6 +107,7 @@ async def search_restaurants(
     max_price_band: int | None = None,
     open_only: bool = False,
     diet: DietType | None = None,
+    exclude_allergens: list[str] | None = None,
     max_price: int | None = None,
     max_eta_mins: int | None = None,
     sort_by: str = "rating",
@@ -121,8 +124,11 @@ async def search_restaurants(
     dish_conditions = []
     if max_price is not None:
         dish_conditions.append(Dish.price <= max_price)
-    if diet is not None:
-        dish_conditions.extend(_diet_conditions(diet))
+    effective_user_diet = effective_diet(user, diet)
+    if effective_user_diet is not None:
+        dish_conditions.extend(_diet_conditions(effective_user_diet))
+    for allergen in effective_allergens(user, exclude_allergens):
+        dish_conditions.append(not_(_allergen_contains(allergen)))
 
     if query:
         pattern = f"%{query.strip().lower()}%"
@@ -239,10 +245,11 @@ async def get_menu(
         stmt = stmt.where(Dish.spice_level <= max_spice)
     if query:
         stmt = stmt.where(func.lower(Dish.name).like(f"%{query.strip().lower()}%"))
-    if diet is not None:
-        for condition in _diet_conditions(diet):
+    effective_user_diet = effective_diet(user, diet)
+    if effective_user_diet is not None:
+        for condition in _diet_conditions(effective_user_diet):
             stmt = stmt.where(condition)
-    for allergen in normalize_allergens(exclude_allergens):
+    for allergen in effective_allergens(user, exclude_allergens):
         stmt = stmt.where(not_(_allergen_contains(allergen)))
 
     dishes = list((await session.exec(stmt.order_by(Dish.price, Dish.name))).all())
@@ -319,10 +326,11 @@ async def search_dishes(
             | func.lower(Restaurant.name).like(pattern)
             | func.lower(Restaurant.cuisine).like(pattern)
         )
-    if diet is not None:
-        for condition in _diet_conditions(diet):
+    effective_user_diet = effective_diet(user, diet)
+    if effective_user_diet is not None:
+        for condition in _diet_conditions(effective_user_diet):
             stmt = stmt.where(condition)
-    blocked_allergens = normalize_allergens(exclude_allergens)
+    blocked_allergens = effective_allergens(user, exclude_allergens)
     for allergen in blocked_allergens:
         stmt = stmt.where(not_(_allergen_contains(allergen)))
 

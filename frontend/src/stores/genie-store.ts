@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 
 import {
   streamChat,
@@ -7,6 +8,7 @@ import {
   type ChatStreamEvent,
 } from '@/api/endpoints/chat'
 import { ApiError } from '@/api/errors'
+import type { OrderPreview } from '@/api/schemas/commerce'
 import { handleUnauthorized } from '@/lib/handle-unauthorized'
 import { getStoredToken } from '@/lib/token-storage'
 import { useCartStore } from './cart-store'
@@ -29,6 +31,8 @@ export interface GenieMessage {
   toolCalls?: GenieToolCall[]
   interrupts?: ChatInterruptPayload[]
   interruptResolved?: boolean
+  preview?: OrderPreview | null
+  previewResolved?: boolean
   error?: string
   streaming?: boolean
 }
@@ -38,6 +42,7 @@ interface GenieState {
   threadId: string | null
   isThinking: boolean
   sendPrompt: (prompt: string) => Promise<void>
+  refreshPreview: (messageId: string) => Promise<void>
   respondToInterrupt: (
     messageId: string,
     decisions: ChatDecision[],
@@ -153,6 +158,13 @@ async function runStreamTurn(
           void cart.fetchCart()
           if (event.data.name === 'place_order' || event.data.name === 'cancel_order') {
             void cart.fetchOrders()
+            if (event.data.name === 'place_order') {
+              set((state) => ({
+                messages: state.messages.map((msg) =>
+                  msg.preview ? { ...msg, previewResolved: true } : msg,
+                ),
+              }))
+            }
           }
         }
         break
@@ -162,6 +174,14 @@ async function runStreamTurn(
           ...msg,
           interrupts: event.data.interrupts,
           interruptResolved: false,
+        }))
+        break
+
+      case 'preview':
+        updateAssistant((msg) => ({
+          ...msg,
+          preview: event.data.preview,
+          previewResolved: false,
         }))
         break
 
@@ -209,101 +229,189 @@ async function runStreamTurn(
   }
 }
 
-export const useGenieStore = create<GenieState>()((set, get) => ({
-  messages: [],
-  threadId: null,
-  isThinking: false,
+export const useGenieStore = create<GenieState>()(
+  persist(
+    (set, get) => ({
+      messages: [],
+      threadId: null,
+      isThinking: false,
 
-  sendPrompt: async (rawPrompt) => {
-    const prompt = rawPrompt.trim()
-    if (!prompt || get().isThinking) return
-    if (get().messages.some((msg) => Boolean(msg.interrupts?.length) && !msg.interruptResolved)) {
-      return
-    }
+      sendPrompt: async (rawPrompt) => {
+        const prompt = rawPrompt.trim()
+        if (!prompt || get().isThinking) return
+        if (get().messages.some((msg) => Boolean(msg.interrupts?.length) && !msg.interruptResolved)) {
+          return
+        }
 
-    if (!getStoredToken()) {
-      const assistantId = nextMessageId('a')
-      set((state) => ({
-        messages: [
-          ...state.messages,
-          { id: nextMessageId('u'), role: 'user', text: prompt },
+        if (!getStoredToken()) {
+          const assistantId = nextMessageId('a')
+          set((state) => ({
+            messages: [
+              ...state.messages,
+              { id: nextMessageId('u'), role: 'user', text: prompt },
+              {
+                id: assistantId,
+                role: 'assistant',
+                text: 'Please sign in first so Genie can access your cart, profile, and orders.',
+                error: 'Authentication required',
+              },
+            ],
+          }))
+          return
+        }
+
+        const userMessage: GenieMessage = { id: nextMessageId('u'), role: 'user', text: prompt }
+        const assistantId = nextMessageId('a')
+        const assistantMessage: GenieMessage = {
+          id: assistantId,
+          role: 'assistant',
+          text: '',
+          toolCalls: [],
+          streaming: true,
+        }
+
+        set((state) => ({
+          messages: [
+            ...state.messages.map((msg) =>
+              msg.preview ? { ...msg, previewResolved: true } : msg,
+            ),
+            userMessage,
+            assistantMessage,
+          ],
+          isThinking: true,
+        }))
+
+        await runStreamTurn(
+          assistantId,
           {
-            id: assistantId,
-            role: 'assistant',
-            text: 'Please sign in first so Genie can access your cart, profile, and orders.',
-            error: 'Authentication required',
+            message: prompt,
+            thread_id: get().threadId,
           },
-        ],
-      }))
-      return
-    }
-
-    const userMessage: GenieMessage = { id: nextMessageId('u'), role: 'user', text: prompt }
-    const assistantId = nextMessageId('a')
-    const assistantMessage: GenieMessage = {
-      id: assistantId,
-      role: 'assistant',
-      text: '',
-      toolCalls: [],
-      streaming: true,
-    }
-
-    set((state) => ({
-      messages: [...state.messages, userMessage, assistantMessage],
-      isThinking: true,
-    }))
-
-    await runStreamTurn(
-      assistantId,
-      {
-        message: prompt,
-        thread_id: get().threadId,
+          set,
+          get,
+        )
       },
-      set,
-      get,
-    )
-  },
 
-  respondToInterrupt: async (messageId, decisions) => {
-    if (get().isThinking) return
-    const threadId = get().threadId
-    if (!threadId || decisions.length === 0) return
+      refreshPreview: async (messageId) => {
+        if (get().isThinking) return
+        const threadId = get().threadId
+        if (!threadId) return
 
-    const assistantId = nextMessageId('a')
-    const assistantMessage: GenieMessage = {
-      id: assistantId,
-      role: 'assistant',
-      text: '',
-      toolCalls: [],
-      streaming: true,
-    }
+        const assistantId = nextMessageId('a')
+        const assistantMessage: GenieMessage = {
+          id: assistantId,
+          role: 'assistant',
+          text: '',
+          toolCalls: [],
+          streaming: true,
+        }
 
-    set((state) => ({
-      messages: [
-        ...state.messages.map((msg) =>
-          msg.id === messageId ? { ...msg, interruptResolved: true } : msg,
-        ),
-        assistantMessage,
-      ],
-      isThinking: true,
-    }))
+        set((state) => ({
+          messages: [
+            ...state.messages.map((msg) =>
+              msg.id === messageId || msg.preview
+                ? { ...msg, previewResolved: true }
+                : msg,
+            ),
+            assistantMessage,
+          ],
+          isThinking: true,
+        }))
 
-    await runStreamTurn(
-      assistantId,
-      {
-        thread_id: threadId,
-        decisions,
+        await runStreamTurn(
+          assistantId,
+          {
+            message: 'Show order preview',
+            thread_id: threadId,
+          },
+          set,
+          get,
+        )
       },
-      set,
-      get,
-    )
-  },
 
-  resetChat: () => {
-    if (activeController) {
-      activeController.abort()
-      activeController = null
-    }
-    set({ messages: [], threadId: null, isThinking: false })
-  },
-}))
+      respondToInterrupt: async (messageId, decisions) => {
+        if (get().isThinking) return
+        const threadId = get().threadId
+        if (!threadId || decisions.length === 0) return
+
+        const assistantId = nextMessageId('a')
+        const assistantMessage: GenieMessage = {
+          id: assistantId,
+          role: 'assistant',
+          text: '',
+          toolCalls: [],
+          streaming: true,
+        }
+
+        set((state) => ({
+          messages: [
+            ...state.messages.map((msg) =>
+              msg.id === messageId ? { ...msg, interruptResolved: true } : msg,
+            ),
+            assistantMessage,
+          ],
+          isThinking: true,
+        }))
+
+        await runStreamTurn(
+          assistantId,
+          {
+            thread_id: threadId,
+            decisions,
+          },
+          set,
+          get,
+        )
+      },
+
+      resetChat: () => {
+        if (activeController) {
+          activeController.abort()
+          activeController = null
+        }
+        set({ messages: [], threadId: null, isThinking: false })
+      },
+    }),
+    {
+      name: 'twiggy-genie-chat',
+      partialize: (state) => ({
+        threadId: state.threadId,
+        messages: state.messages.map((message) => ({
+          ...message,
+          streaming: false,
+        })),
+      }),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<
+          Pick<GenieState, 'threadId' | 'messages'>
+        >
+        const messages = Array.isArray(saved.messages)
+          ? saved.messages
+              .filter((message): message is GenieMessage =>
+                Boolean(message) && typeof message === 'object',
+              )
+              .map((message) => ({
+                ...message,
+                streaming: false,
+                toolCalls: message.toolCalls?.map((call) =>
+                  call.done
+                    ? call
+                    : {
+                        ...call,
+                        done: true,
+                        ok: false,
+                        duration: call.duration === '…' ? '—' : call.duration,
+                        detail: call.detail || 'Interrupted when you left the page',
+                      },
+                ),
+              }))
+          : []
+        return {
+          ...current,
+          threadId: typeof saved.threadId === 'string' ? saved.threadId : null,
+          messages,
+        }
+      },
+    },
+  ),
+)

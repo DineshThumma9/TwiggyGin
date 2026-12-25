@@ -34,12 +34,23 @@ class Settings(BaseSettings):
     summary_model: str | None = None
     llm_max_tokens: int = 2048
     llm_timeout: float = 60.0
+    model_max_retries: int = 3
+    tool_max_retries: int = 3
+    tool_timeout: float = 30.0
+    tool_init_timeout: float = 10.0
+    # Postgres connection/query bounding (applied for PostgreSQL URLs only).
+    db_pool_timeout: float = 10.0
+    db_pool_recycle: int = 300
+    db_connect_timeout: float = 10.0
+    db_command_timeout: float = 30.0
     # Optional pricing config for eval cost reporting (USD per 1M tokens).
     llm_input_cost_per_million: float = 0.0
     llm_output_cost_per_million: float = 0.0
 
     nvidia_api_key: str | None = None
     nvidia_model: str = ""
+    sarvam_api_key: str | None = None
+    sarvam_model: str = "sarvam-105b"
     groq_api_key: str | None = None
     groq_model: str = ""
     ollama_api_key: str | None = None

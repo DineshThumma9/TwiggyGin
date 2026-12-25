@@ -66,6 +66,38 @@ def find_allergen_conflicts(user_allergens: list[str], dish_allergens: list[str]
     return sorted(user_set & dish_set)
 
 
+_DIET_STRICTNESS: dict[DietType, int] = {
+    DietType.NONVEG: 0,
+    DietType.EGGETARIAN: 1,
+    DietType.VEG: 2,
+    DietType.JAIN: 3,
+}
+
+
+def effective_diet(user: User | None, requested: DietType | None) -> DietType | None:
+    """Apply the saved diet as a hard constraint; explicit filters may only narrow it."""
+    if user is None:
+        return requested
+    if requested is None:
+        return user.diet
+    return (
+        requested
+        if _DIET_STRICTNESS[requested] > _DIET_STRICTNESS[user.diet]
+        else user.diet
+    )
+
+
+def effective_allergens(
+    user: User | None,
+    requested: list[str] | None = None,
+) -> list[str]:
+    """Always exclude saved allergens and any extra allergens requested for this query."""
+    merged = set(normalize_allergens(requested))
+    if user is not None:
+        merged.update(normalize_allergens(user.allergens))
+    return sorted(merged)
+
+
 def validate_dish_for_user(user: User, dish: Dish) -> None:
     conflicts = find_allergen_conflicts(user.allergens, dish.allergens)
     if conflicts:

@@ -28,6 +28,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     if (get().status === 'restoring' && restorePromise) return restorePromise
 
     if (!getStoredToken()) {
+      useProfileStore.setState({ isAuthenticated: false })
       set({ user: null, status: 'unauthenticated' })
       return
     }
@@ -43,6 +44,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         if (isApiError(error) && error.status === 401) {
           get().signOut()
         } else {
+          useProfileStore.setState({ isAuthenticated: false })
           set({ user: null, status: 'unauthenticated' })
         }
       } finally {

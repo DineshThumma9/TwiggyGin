@@ -70,14 +70,14 @@ flowchart LR
 - **Middleware stack (`agent/middleware.py`):**
   - `SummarizationMiddleware` — compacts long threads past 50 messages.
   - `ModelCallLimitMiddleware` & `ToolCallLimitMiddleware` — run caps of 8 model/tool calls per turn to prevent runaway loops.
-  - `HumanInTheLoopMiddleware` — pauses execution before `place_order` (`approve`/`reject`) and `cancel_order` (`approve`/`reject`).
+  - `CheckoutMiddleware` renders the MCP preview and requires a new “yes” in the same thread. Orders above ₹2,000 require a second “yes”. `HumanInTheLoopMiddleware` handles cancellation and full cart replacement.
   - `NormalizeToolMessagesMiddleware` — canonicalizes empty/non-string tool outputs and strips invisible Unicode characters.
   - `PromptInjectionGuardMiddleware` — screens user messages and untrusted catalog tool outputs (`search_restaurants`, `get_menu`) with a local INT8 ONNX prompt-injection detector, using bounded SHA-256 clean-message caches so already-screened messages are not re-scanned on every LLM call.
 
 ### 5. Genie Web App (`frontend/src/`)
 - Vite + React + TypeScript + Zustand + Tailwind CSS.
 - Streams tokens, tool starts/completions (with timing), and HITL interrupts over SSE from `/api/chat/stream`.
-- **Confirmation card (`GenieChat.tsx`):** Shows a human-friendly order summary instead of raw tool arguments or UUID inputs, with inline quantity `+/-`, remove controls, live total, **Place order** / **Refresh preview**, **Edit order**, and **Cancel** buttons.
+- **Checkout in chat:** Genie displays the restaurant, dishes, quantities, total and ETA. The user can edit the cart, decline, or reply “yes” to confirm. Orders above ₹2,000 require a second “yes”.
 
 ### 6. Observability & Evaluation
 - **LangSmith tracing:** `app.config._export_langsmith_env()` exports `.env` LangSmith variables into `os.environ` using `setdefault()` so explicit shell variables take precedence. Each `genie_turn` trace attaches `tags` (`[llm_provider, "message"|"resume"]`) and `metadata` (`thread_id`, `user_id`, `llm_provider`, `resume`).
@@ -85,5 +85,5 @@ flowchart LR
 
 ## Key Design Decisions
 - **Guardrails in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, high-value, and confirmation checks live in `services/guardrails.py`, `services/cart.py`, and `services/orders.py` so they protect both Genie and external MCP clients equally.
-- **No useless UUID editing:** `place_order` only accepts `confirmation_id`, so its HITL `allowed_decisions` is `["approve", "reject"]`; order editing happens cleanly via inline cart controls or chat followed by a fresh `preview_order`.
+- Chat edits use `add_to_cart` with `replace_dish_id` to set a quantity, remove an item, or swap dishes in one transaction. Genie previews the updated cart and uses its confirmation ID only after the user confirms.
 - **Bounded dependency resolution:** `huggingface-hub` is constrained to `<2.8.0` (only `hf_hub_download` is used) so `deepeval>=4.0` installs cleanly with zero import shims and plain `uv run pytest` works out of the box.

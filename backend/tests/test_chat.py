@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -36,6 +37,8 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
                 event_name = line.removeprefix("event:").strip()
             elif line.startswith("data:"):
                 data_line = line.removeprefix("data:").strip()
+        if not data_line:
+            continue
         events.append((event_name, json.loads(data_line)))
     return events
 
@@ -47,6 +50,29 @@ async def _issue_token(client: httpx.AsyncClient) -> str:
     )
     assert resp.status_code == 201
     return resp.json()["token"]
+
+
+async def test_chat_stream_emits_heartbeat_while_waiting(wired_app, monkeypatch):
+    async def slow_stream(**kwargs):
+        yield ("meta", {"thread_id": kwargs["public_thread_id"]})
+        await asyncio.sleep(0.05)
+        yield ("done", {"thread_id": kwargs["public_thread_id"]})
+
+    monkeypatch.setattr(chat_router, "stream_agent_events", slow_stream)
+    monkeypatch.setattr(chat_router, "_SSE_HEARTBEAT_SECONDS", 0.01)
+
+    transport = httpx.ASGITransport(app=wired_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        token = await _issue_token(client)
+        resp = await client.post(
+            "/api/chat/stream",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"message": "hi", "thread_id": "t-ping"},
+        )
+
+    assert resp.status_code == 200
+    assert ": ping" in resp.text
+    assert [name for name, _ in _parse_sse(resp.text)] == ["meta", "done"]
 
 
 async def test_chat_stream_requires_auth(wired_app):

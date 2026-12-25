@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 
 import { searchDishes, searchRestaurants } from '@/api/endpoints/catalog'
 import { isApiError } from '@/api/errors'
@@ -122,68 +123,82 @@ function buildDishParams(
   return params
 }
 
-export const useCatalogStore = create<CatalogState>()((set, get) => ({
-  query: '',
-  selectedCity: null,
-  foodPreference: 'all',
-  activeFilters: [],
-  dishes: [],
-  restaurants: [],
-  featuredDish: null,
-  isLoadingDishes: false,
-  isLoadingRestaurants: false,
-  error: null,
-  restaurantError: null,
-  setQuery: (query) => set({ query }),
-  setSelectedCity: (selectedCity) => set({ selectedCity }),
-  setFoodPreference: (foodPreference) => set({ foodPreference }),
-  toggleFilter: (filter) =>
-    set((state) => ({
-      activeFilters: state.activeFilters.includes(filter)
-        ? state.activeFilters.filter((item) => item !== filter)
-        : [...state.activeFilters, filter],
-    })),
-  clearFilters: () => set({ query: '', foodPreference: 'all', activeFilters: [] }),
-  fetchDishes: async (city) => {
-    const requestId = ++dishRequestCounter
-    const { query, activeFilters, foodPreference } = get()
-    set({ isLoadingDishes: true, error: null })
-    try {
-      const dishes = await searchDishes(
-        buildDishParams(city, query, activeFilters, foodPreference),
-      )
-      if (requestId !== dishRequestCounter) return
-      set({
-        dishes,
-        featuredDish: dishes[0] ?? null,
-        isLoadingDishes: false,
-      })
-    } catch (error) {
-      if (requestId !== dishRequestCounter) return
-      set({
-        isLoadingDishes: false,
-        error: isApiError(error) ? error.message : 'Could not load dishes right now.',
-      })
-    }
-  },
-  fetchRestaurants: async (city) => {
-    const requestId = ++restaurantRequestCounter
-    const { query, activeFilters, foodPreference } = get()
-    set({ isLoadingRestaurants: true, restaurantError: null })
-    try {
-      const restaurants = await searchRestaurants(
-        buildRestaurantParams(city, query, activeFilters, foodPreference),
-      )
-      if (requestId !== restaurantRequestCounter) return
-      set({ restaurants, isLoadingRestaurants: false })
-    } catch (error) {
-      if (requestId !== restaurantRequestCounter) return
-      set({
-        isLoadingRestaurants: false,
-        restaurantError: isApiError(error)
-          ? error.message
-          : 'Could not load kitchens right now.',
-      })
-    }
-  },
-}))
+export const useCatalogStore = create<CatalogState>()(
+  persist(
+    (set, get) => ({
+
+      query: '',
+      selectedCity: null,
+      foodPreference: 'all',
+      activeFilters: [],
+      dishes: [],
+      restaurants: [],
+      featuredDish: null,
+      isLoadingDishes: false,
+      isLoadingRestaurants: false,
+      error: null,
+      restaurantError: null,
+      setQuery: (query) => set({ query }),
+      setSelectedCity: (selectedCity) => set({ selectedCity }),
+      setFoodPreference: (foodPreference) => set({ foodPreference }),
+      toggleFilter: (filter) =>
+        set((state) => ({
+          activeFilters: state.activeFilters.includes(filter)
+            ? state.activeFilters.filter((item) => item !== filter)
+            : [...state.activeFilters, filter],
+        })),
+      clearFilters: () => set({ query: '', foodPreference: 'all', activeFilters: [] }),
+      fetchDishes: async (city) => {
+        const requestId = ++dishRequestCounter
+        const { query, activeFilters, foodPreference } = get()
+        set({ isLoadingDishes: true, error: null })
+        try {
+          const dishes = await searchDishes(
+            buildDishParams(city, query, activeFilters, foodPreference),
+          )
+          if (requestId !== dishRequestCounter) return
+          set({
+            dishes,
+            featuredDish: dishes[0] ?? null,
+            isLoadingDishes: false,
+          })
+        } catch (error) {
+          if (requestId !== dishRequestCounter) return
+          set({
+            isLoadingDishes: false,
+            error: isApiError(error) ? error.message : 'Could not load dishes right now.',
+          })
+        }
+      },
+      fetchRestaurants: async (city) => {
+        const requestId = ++restaurantRequestCounter
+        const { query, activeFilters, foodPreference } = get()
+        set({ isLoadingRestaurants: true, restaurantError: null })
+        try {
+          const restaurants = await searchRestaurants(
+            buildRestaurantParams(city, query, activeFilters, foodPreference),
+          )
+          if (requestId !== restaurantRequestCounter) return
+          set({ restaurants, isLoadingRestaurants: false })
+        } catch (error) {
+          if (requestId !== restaurantRequestCounter) return
+          set({
+            isLoadingRestaurants: false,
+            restaurantError: isApiError(error)
+              ? error.message
+              : 'Could not load kitchens right now.',
+          })
+        }
+      },
+    }),
+    {
+      name: 'twiggy-genie-catalog',
+      partialize: (state) => ({
+        query: state.query,
+        selectedCity: state.selectedCity,
+        foodPreference: state.foodPreference,
+        activeFilters: state.activeFilters,
+      }),
+    },
+  ),
+)

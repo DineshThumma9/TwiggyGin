@@ -15,11 +15,14 @@ from langchain.agents.middleware import (
     ModelCallLimitMiddleware,
     ModelRequest,
     ModelResponse,
+    ModelRetryMiddleware,
     SummarizationMiddleware,
     ToolCallLimitMiddleware,
+    ToolRetryMiddleware,
 )
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+from app.agent.checkout import CheckoutMiddleware
 from app.agent.events import _extract_text
 from app.agent.models import _get_model
 from app.agent.prompts import _summary_prompt
@@ -29,12 +32,39 @@ from app.agent.security import (
     wrap_untrusted_data,
 )
 from app.config import settings
+from app.models import User
 
 logger = logging.getLogger("app.agent.middleware")
 
 MODEL_RUN_LIMIT = 8
 TOOL_RUN_LIMIT = 8
 UNTRUSTED_TOOL_NAMES = frozenset({"search_restaurants", "get_menu"})
+# Only idempotent/read-only tools are auto-retried on transport failures.
+# Mutating tools (add_to_cart, place_order, cancel_order) are not retried because
+# a dropped response may arrive after the server already applied the write.
+RETRYABLE_TOOL_NAMES = (
+    "search_restaurants",
+    "get_menu",
+    "view_cart",
+    "preview_order",
+    "track_order",
+    "remember_preference",
+    "forget_preference",
+)
+# Read-only tools that are safe to run concurrently when the model asks for them
+# in one response. Everything else (cart/order mutations, preview, memory writes)
+# runs as a single call so checkout state cannot race.
+SAFE_PARALLEL_TOOL_NAMES = frozenset(
+    {"search_restaurants", "get_menu", "view_cart", "track_order"}
+)
+CART_MUTATION_TOOL_NAMES = frozenset({"add_to_cart", "place_order", "cancel_order"})
+# Keep confirmed-prompt-injection blocking conservative; normal ordering follow-ups
+# were false-positive blocked at 0.85.
+DEFAULT_USER_BLOCK_THRESHOLD = 0.99
+_RETRYABLE_MCP_ERROR_HINTS = (
+    "timed out. It may still be running on the server",
+    "The server may be unavailable; retry or continue without it",
+)
 _DETECTOR_RETRY_COOLDOWN_S = 60.0
 _detector_retry_after = 0.0
 USER_BLOCK_REFUSAL = (
@@ -106,7 +136,7 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
         self,
         *,
         detector: Any | None = None,
-        user_block_threshold: float = 0.85,
+        user_block_threshold: float = DEFAULT_USER_BLOCK_THRESHOLD,
         tool_flag_threshold: float = 0.5,
     ) -> None:
         self._detector = detector
@@ -222,11 +252,104 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
         return await handler(request.override(messages=messages))
 
 
+def _limit_tool_batch(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Allow parallel execution only for safe read-only batches.
+
+    If a model response contains any non-safe tool alongside others, keep one
+    call only. Cart mutations take priority so e.g. `add_to_cart` + `preview_order`
+    executes the add, and CheckoutMiddleware's auto-preview runs after it commits.
+    """
+    updated = list(messages)
+    for idx, msg in enumerate(updated):
+        if not isinstance(msg, AIMessage) or len(msg.tool_calls) <= 1:
+            continue
+        calls = list(msg.tool_calls)
+        names = [str(call.get("name", "")) for call in calls]
+        if all(name in SAFE_PARALLEL_TOOL_NAMES for name in names):
+            continue
+        mutation = next(
+            (call for call in calls if call.get("name") in CART_MUTATION_TOOL_NAMES),
+            None,
+        )
+        chosen = [mutation] if mutation is not None else [calls[0]]
+        logger.info(
+            "Limiting mixed tool batch %s -> %s",
+            names,
+            [call.get("name") for call in chosen],
+        )
+        updated[idx] = msg.model_copy(update={"tool_calls": chosen})
+    return updated
+
+
+class SafeToolBatchMiddleware(AgentMiddleware):
+    """Serialize conflicting agent tools while keeping safe read-only calls parallel."""
+
+    def wrap_model_call(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], ModelResponse],
+    ) -> ModelResponse:
+        response = handler(request)
+        return ModelResponse(
+            result=_limit_tool_batch(response.result),
+            structured_response=response.structured_response,
+        )
+
+    async def awrap_model_call(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+    ) -> ModelResponse:
+        response = await handler(request)
+        return ModelResponse(
+            result=_limit_tool_batch(response.result),
+            structured_response=response.structured_response,
+        )
+
+
 def _is_cart_replacement(req: Any) -> bool:
     return bool(req.tool_call.get("args", {}).get("replace_cart"))
 
 
-def _get_middleware() -> list[Any]:
+class MCPTransportError(RuntimeError):
+    """Retryable MCP transport/timeout failure surfaced to ToolRetryMiddleware."""
+
+
+def _is_retryable_mcp_failure(error: Exception) -> bool:
+    if error.__cause__ is None:
+        return False
+    message = str(error)
+    if "Retrying will not help." in message:
+        return False
+    return any(hint in message for hint in _RETRYABLE_MCP_ERROR_HINTS)
+
+
+def make_mcp_tool_retryable(tool: Any) -> Any:
+    """Let ToolRetryMiddleware see MCP transport failures.
+
+    `as_langchain_tool` converts every MCP failure into a handled ToolException
+    (an error ToolMessage) before the agent middleware chain runs. Keep business
+    errors as ToolMessages so the model can correct itself, but re-raise
+    transport/timeout failures as MCPTransportError for retry middleware.
+    """
+    original = getattr(tool, "handle_tool_error", None)
+    if original is None:
+        return tool
+
+    def handle_tool_error(error: Exception) -> Any:
+        if _is_retryable_mcp_failure(error):
+            raise MCPTransportError(str(error)) from error
+        if callable(original):
+            return original(error)
+        if isinstance(original, str):
+            return original
+        return str(error)
+
+    tool.handle_tool_error = handle_tool_error
+    return tool
+
+
+def _get_middleware(user: User | None = None) -> list[Any]:
     return [
         SummarizationMiddleware(
             trigger=("messages", 50),
@@ -244,15 +367,34 @@ def _get_middleware() -> list[Any]:
             run_limit=TOOL_RUN_LIMIT,
             exit_behavior="end",
         ),
+        CheckoutMiddleware(user),
+        SafeToolBatchMiddleware(),
         HumanInTheLoopMiddleware(
             interrupt_on={
-                "place_order": {"allowed_decisions": ["approve", "reject"]},
                 "cancel_order": {"allowed_decisions": ["approve", "reject"]},
                 "add_to_cart": {
                     "allowed_decisions": ["approve", "reject"],
                     "when": _is_cart_replacement,
                 },
             }
+        ),
+        ModelRetryMiddleware(
+            max_retries=settings.model_max_retries,
+            on_failure="error",
+            backoff_factor=2.0,
+            initial_delay=1.0,
+            max_delay=10.0,
+            jitter=True,
+        ),
+        ToolRetryMiddleware(
+            max_retries=settings.tool_max_retries,
+            tools=list(RETRYABLE_TOOL_NAMES),
+            retry_on=(MCPTransportError, ConnectionError, TimeoutError),
+            on_failure="continue",
+            backoff_factor=2.0,
+            initial_delay=1.0,
+            max_delay=10.0,
+            jitter=True,
         ),
         ContextEditingMiddleware(),
         # Normalize empty/invisible ToolMessages first, then screen with local INT8 ONNX.

@@ -10,6 +10,7 @@ import {
 
 import { InterruptCard } from '@/components/genie/InterruptCard'
 import { Markdown } from '@/components/genie/Markdown'
+import { PreviewCard } from '@/components/genie/PreviewCard'
 import { RobotAvatar } from '@/components/genie/RobotAvatar'
 import { ToolCallsCard } from '@/components/genie/ToolCallsCard'
 import { useGenieStore } from '@/stores/genie-store'
@@ -165,7 +166,13 @@ export function GenieChat({ variant = 'page' }: { variant?: 'page' | 'floating' 
                       </span>
                     </div>
 
-                    {message.text.trim() ? (
+                    {message.preview ? (
+                      <PreviewCard
+                        messageId={message.id}
+                        preview={message.preview}
+                        resolved={message.previewResolved}
+                      />
+                    ) : message.text.trim() ? (
                       <div className="mt-1">
                         <Markdown>{message.text}</Markdown>
                       </div>

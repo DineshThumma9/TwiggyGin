@@ -5,7 +5,7 @@ Order food from any MCP-compatible AI assistant — or from Twiggy's own web age
 Built as three pieces inside a single FastAPI backend + React/Vite frontend:
 1. **Twiggy Commerce API** — auth & user profiles, restaurants, menus, carts, orders, and an order-status simulator seeded from the 120-restaurant / 3,000-dish dataset.
 2. **Twiggy MCP server** — remote Streamable HTTP endpoint at `/mcp` with per-user bearer authentication.
-3. **Genie web app** — streaming chat (SSE), visible tool-call trace, live cart panel, and an interactive order-confirmation card with inline quantity `+/-` and remove controls.
+3. **Genie web app** — streaming chat (SSE), visible tool-call trace, live cart panel, and in-chat previews with explicit confirmation.
 
 ---
 
@@ -71,7 +71,8 @@ See [`backend/.env.example`](backend/.env.example) for the full template. Key se
 | `JWT_SECRET_KEY` | Secret for signing per-user bearer JWTs |
 | `ENABLE_EVAL_AUTH` | Set `true` to enable `POST /api/eval/token` |
 | `MCP_URL` | Streamable HTTP MCP URL used by Genie (`http://localhost:8000/mcp/`) |
-| `LLM_PROVIDER` | Active provider (`mistral`, `groq`, `nvidia`, `openrouter`, `gemini`, `ollama`, etc.) |
+| `LLM_PROVIDER` | Active provider (`mistral`, `groq`, `nvidia`, `sarvam`, `openrouter`, `gemini`, `ollama`, etc.) |
+| `SARVAM_API_KEY` / `SARVAM_MODEL` | For `LLM_PROVIDER=sarvam`, set the API key and optionally override the default model `sarvam-105b`. |
 | `MISTRAL_API_KEY` / `GROQ_API_KEY` / `NVIDIA_API_KEY` / `OPENROUTER_API_KEY` | Provider API keys (only the active provider is required) |
 | `LANGSMITH_API_KEY`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_PROJECT` | Optional LangSmith observability (automatically exported to `os.environ` by `app.config`) |
 
@@ -126,7 +127,7 @@ Example config for MCP-compatible clients (Cursor / Claude Desktop / MCP Inspect
 | --- | --- |
 | `search_restaurants` | Filter open/all restaurants and dishes by city, query, cuisine, diet, price, rating, and ETA |
 | `get_menu` | Fetch dishes for a restaurant with diet, allergen, price, and spice filters |
-| `add_to_cart` | Add a dish (enforces open restaurant, diet, allergen, and single-restaurant cart; supports `replace_cart=true` after user confirmation) |
+| `add_to_cart` | Add a dish with profile and restaurant checks. Use `replace_dish_id` for exact quantities, removal with zero, or a same-restaurant swap. Use `replace_cart=true` after user confirmation for a full replacement. |
 | `view_cart` | Return the user's current cart, subtotal, and ETA |
 | `preview_order` | Validate the cart and issue a short-lived `confirmation_id` (flags `requires_high_value_confirm` above ₹2,000) |
 | `place_order` | Place an order — strictly requires a valid, unexpired `confirmation_id` from `preview_order` |

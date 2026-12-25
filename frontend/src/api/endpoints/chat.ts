@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '@/api/http'
 import { ApiError, parseApiError } from '@/api/errors'
+import type { OrderPreview } from '@/api/schemas/commerce'
 import { getStoredToken } from '@/lib/token-storage'
 
 export interface ChatDecision {
@@ -49,6 +50,7 @@ export type ChatStreamEvent =
       }
     }
   | { event: 'interrupt'; data: { interrupts: ChatInterruptPayload[] } }
+  | { event: 'preview'; data: { preview: OrderPreview } }
   | { event: 'done'; data: { thread_id: string } }
   | { event: 'error'; data: { message: string } }
 
@@ -76,10 +78,12 @@ function parseSseFrame(rawFrame: string): ChatStreamEvent | null {
   }
 }
 
+const STREAM_IDLE_TIMEOUT_MS = 45_000
+
 export async function streamChat(
   payload: ChatStreamRequest,
   onEvent: (event: ChatStreamEvent) => void,
-  options: { signal?: AbortSignal; token?: string | null } = {},
+  options: { signal?: AbortSignal; token?: string | null; idleTimeoutMs?: number } = {},
 ): Promise<void> {
   const headers = new Headers({
     Accept: 'text/event-stream',
@@ -89,64 +93,106 @@ export async function streamChat(
   const authToken = options.token === undefined ? getStoredToken() : options.token
   if (authToken) headers.set('Authorization', `Bearer ${authToken}`)
 
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError({
-      message: 'Could not reach Twiggy. Check your connection and try again.',
-      code: 'network_error',
+  const idleTimeoutMs = options.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS
+  const controller = new AbortController()
+  let timedOut = false
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+
+  const resetIdleTimer = () => {
+    if (idleTimer !== undefined) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, idleTimeoutMs)
+  }
+  const abortFromCaller = () => controller.abort()
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort()
+    else options.signal.addEventListener('abort', abortFromCaller, { once: true })
+  }
+  resetIdleTimer()
+
+  const timeoutError = (cause: unknown) =>
+    new ApiError({
+      message: 'Connection to Twiggy timed out. Please try again.',
+      code: 'stream_timeout',
       status: 0,
-      cause: error,
+      cause,
     })
-  }
 
-  if (!response.ok) {
-    const text = await response.text()
-    let body: unknown = text
+  try {
+    let response: Response
     try {
-      body = text ? JSON.parse(text) : undefined
-    } catch {
-      body = text
+      response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      })
+    } catch (error) {
+      if (timedOut) throw timeoutError(error)
+      if (error instanceof DOMException && error.name === 'AbortError') throw error
+      throw new ApiError({
+        message: 'Could not reach Twiggy. Check your connection and try again.',
+        code: 'network_error',
+        status: 0,
+        cause: error,
+      })
     }
-    throw parseApiError(response, body)
-  }
 
-  if (!response.body) {
-    throw new ApiError({
-      message: 'Streaming is not supported by this browser response.',
-      code: 'stream_unavailable',
-      status: response.status,
-    })
-  }
+    if (!response.ok) {
+      const text = await response.text()
+      let body: unknown = text
+      try {
+        body = text ? JSON.parse(text) : undefined
+      } catch {
+        body = text
+      }
+      throw parseApiError(response, body)
+    }
 
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
+    if (!response.body) {
+      throw new ApiError({
+        message: 'Streaming is not supported by this browser response.',
+        code: 'stream_unavailable',
+        status: response.status,
+      })
+    }
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
+    resetIdleTimer()
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
 
-    buffer += decoder.decode(value, { stream: true })
-    const frames = buffer.split(/\r?\n\r?\n/)
-    buffer = frames.pop() ?? ''
+    while (true) {
+      let chunk: ReadableStreamReadResult<Uint8Array>
+      try {
+        chunk = await reader.read()
+      } catch (error) {
+        if (timedOut) throw timeoutError(error)
+        throw error
+      }
+      const { done, value } = chunk
+      if (done) break
+      resetIdleTimer()
 
-    for (const frame of frames) {
-      const parsed = parseSseFrame(frame)
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split(/\r?\n\r?\n/)
+      buffer = frames.pop() ?? ''
+
+      for (const frame of frames) {
+        const parsed = parseSseFrame(frame)
+        if (parsed) onEvent(parsed)
+      }
+    }
+
+    const tail = buffer + decoder.decode()
+    if (tail.trim()) {
+      const parsed = parseSseFrame(tail)
       if (parsed) onEvent(parsed)
     }
-  }
-
-  const tail = buffer + decoder.decode()
-  if (tail.trim()) {
-    const parsed = parseSseFrame(tail)
-    if (parsed) onEvent(parsed)
+  } finally {
+    if (idleTimer !== undefined) clearTimeout(idleTimer)
+    options.signal?.removeEventListener('abort', abortFromCaller)
   }
 }

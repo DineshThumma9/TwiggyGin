@@ -149,6 +149,45 @@ async def add_to_cart(session: AsyncSession, user: User, payload: CartItemAdd) -
     return await get_cart(session, user)
 
 
+async def edit_cart_dish(
+    session: AsyncSession, user: User, original_id: str, dish_id: str, quantity: int
+) -> CartRead:
+    """Set a quantity, remove a dish, or swap it in a single cart transaction."""
+    await session.exec(select(User).where(User.id == user.id).with_for_update())
+    rows = await _load_cart_rows(session, user.id)
+    items = {item.dish_id: item for item, _, _ in rows}
+    original = items.get(original_id) or next(
+        (item for item, _, _ in rows if str(item.id) == original_id),
+        None,
+    )
+    if original is None:
+        raise NotFoundError("That dish is no longer in your cart.", code="cart_item_not_found")
+
+    if quantity == 0:
+        if original.dish_id != dish_id:
+            raise ConflictError("Use the same dish ID to remove an item.", code="invalid_edit")
+        await session.delete(original)
+    else:
+        dish = await session.get(Dish, dish_id)
+        if dish is None:
+            raise NotFoundError("Dish not found.", code="dish_not_found")
+        if dish.restaurant_id != original.restaurant_id:
+            raise ConflictError("Choose a dish from the same restaurant.", code="different_restaurant")
+        ensure_restaurant_open(rows[0][2])
+        validate_dish_for_user(user, dish)
+        target = items.get(dish_id)
+        if target is not None and target is not original:
+            if target.quantity + quantity > MAX_ITEM_QUANTITY:
+                raise ConflictError("Maximum quantity per item is 50.", code="quantity_limit")
+            target.quantity += quantity
+            await session.delete(original)
+        else:
+            original.dish_id = dish_id
+            original.quantity = quantity
+    await session.commit()
+    return await get_cart(session, user)
+
+
 async def update_cart_item(
     session: AsyncSession,
     user: User,
