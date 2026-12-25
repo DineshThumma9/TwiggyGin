@@ -397,12 +397,13 @@ _SUMMARY_EXTRA_BODY: dict[str, dict[str, Any]] = {
 }
 
 
-def _get_middleware(user: User | None = None) -> list[Any]:
-    summary_provider = (settings.summary_provider or settings.llm_provider).lower()
-    summary_model = settings.summary_model or _DEFAULT_SUMMARY_MODELS.get(summary_provider)
-    summary_llm = _get_model(summary_model, summary_provider)
-    # Keep summaries and the 1-word classifier non-streaming with tight bounds on any provider.
-    if hasattr(summary_llm, "model_copy"):
+def _build_aux_model(provider_override: str | None, model_override: str | None) -> Any:
+    """Build a non-streaming helper LLM; defaults to the main llm_provider when unset."""
+    provider = (provider_override or settings.llm_provider).lower()
+    model_name = model_override or _DEFAULT_SUMMARY_MODELS.get(provider)
+    model = _get_model(model_name, provider)
+    # Apply bounds for summaries and the 1-word classifier on any provider.
+    if hasattr(model, "model_copy"):
         overrides = {
             k: v
             for k, v in (
@@ -412,13 +413,25 @@ def _get_middleware(user: User | None = None) -> list[Any]:
                 ("streaming", False),
                 ("disable_streaming", True),
             )
-            if hasattr(summary_llm, k)
+            if hasattr(model, k)
         }
         if overrides:
-            summary_llm = summary_llm.model_copy(update=overrides)
-    if (extra_body := _SUMMARY_EXTRA_BODY.get(summary_provider)) and hasattr(summary_llm, "bind"):
-        summary_llm = summary_llm.bind(extra_body=extra_body)
-    classifier_llm = summary_llm
+            model = model.model_copy(update=overrides)
+    if hasattr(model, "bind"):
+        bind_kwargs: dict[str, Any] = {}
+        if extra_body := _SUMMARY_EXTRA_BODY.get(provider):
+            bind_kwargs["extra_body"] = extra_body
+        if provider == "nvidia":
+            # Pass timeout per-call because model_copy does not rebuild existing OpenAI clients.
+            bind_kwargs["timeout"] = 20.0
+        if bind_kwargs:
+            model = model.bind(**bind_kwargs)
+    return model
+
+
+def _get_middleware(user: User | None = None) -> list[Any]:
+    summary_llm = _build_aux_model(settings.summary_provider, settings.summary_model)
+    classifier_llm = _build_aux_model(settings.classifier_provider, settings.classifier_model)
     return [
         SummarizationMiddleware(
             trigger=("messages", 50),

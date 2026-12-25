@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     summary_provider: str | None = None
     summary_model: str | None = None
+    classifier_provider: str | None = None
+    classifier_model: str | None = None
     llm_max_tokens: int = 2048
     llm_timeout: float = 60.0
     model_max_retries: int = 3
