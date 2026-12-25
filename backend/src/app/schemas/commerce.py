@@ -62,6 +62,7 @@ class OrderItemRead(SQLModel):
     dish_id: str
     dish_name: str
     veg_type: VegType
+    jain_friendly: bool = False
     spice_level: int
     allergens: list[str]
     unit_price: int

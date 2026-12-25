@@ -5,19 +5,21 @@ from uuid import uuid4
 import jwt
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlmodel import select
 
 from app.config import settings
 from app.exceptions import ConflictError, NotFoundError, UnauthorizedError
 from app.models import User
-from app.routers.auth import issue_eval_token
-from app.schemas import EvalTokenRequest, LoginRequest, SignupRequest
+from app.routers.auth import get_me, issue_eval_token, patch_me
+from app.schemas import EvalTokenRequest, LoginRequest, SignupRequest, UpdateProfileRequest
 from app.security import create_access_token, decode_access_token
 from app.services.auth import (
     authenticate_user,
     create_eval_user,
     get_user_by_id,
     signup_user,
+    update_user_profile,
 )
 from tests.factories import make_user, persist
 
@@ -143,3 +145,51 @@ async def test_create_eval_user_builds_profile_and_token(session):
     assert user.allergens == ["dairy"]
     assert user.default_budget == 400
     assert decode_access_token(token) == user.id
+
+
+def test_signup_and_profile_update_reject_blank_city():
+    for blank in ("", "   "):
+        with pytest.raises(ValidationError):
+            SignupRequest(email="city@example.com", password="supersecret", city=blank)
+        with pytest.raises(ValidationError):
+            UpdateProfileRequest(city=blank)
+
+    signup = SignupRequest(email="city@example.com", password="supersecret", city="  Pune  ")
+    assert signup.city == "Pune"
+    update = UpdateProfileRequest(city="  Mumbai  ")
+    assert update.city == "Mumbai"
+
+
+async def test_get_and_patch_me_updates_profile_fields(session):
+    user = await persist(
+        session,
+        make_user(city="Bengaluru", diet="veg", allergens=[], default_budget=500),
+    )
+
+    me = await get_me(user)
+    assert me.id == user.id
+    assert me.city == "Bengaluru"
+
+    updated = await patch_me(
+        UpdateProfileRequest(
+            city="Mumbai",
+            address="  Bandra West  ",
+            diet="jain",
+            allergens=["Dairy"],
+            default_budget=850,
+        ),
+        user=user,
+        session=session,
+    )
+    assert updated.city == "Mumbai"
+    assert updated.address == "Bandra West"
+    assert updated.lat == 19.0760
+    assert updated.lng == 72.8777
+    assert updated.diet.value == "jain"
+    assert updated.allergens == ["dairy"]
+    assert updated.default_budget == 850
+
+    # Partial update preserves existing fields.
+    partial = await update_user_profile(session, user, UpdateProfileRequest(default_budget=600))
+    assert partial.city == "Mumbai"
+    assert partial.default_budget == 600

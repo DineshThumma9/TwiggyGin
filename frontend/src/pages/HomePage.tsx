@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, Bot, Minus, Plus, Search, Utensils, X } from 'lucide-react'
+import { ArrowLeft, Bot, MapPin, Minus, Plus, Search, Utensils, X } from 'lucide-react'
 
 import { FoodImage } from '@/components/food/FoodImage'
+import { CitySelect } from '@/components/layout/CitySelect'
 import type { CatalogDish } from '@/api/schemas/catalog'
 import { catalogFilters, cityOptions, foodPreferenceOptions, useCatalogStore } from '@/stores/catalog-store'
 import { useCartStore } from '@/stores/cart-store'
@@ -66,7 +67,6 @@ export function HomePage({ searchMode = false }: { searchMode?: boolean }) {
   const catalogError = useCatalogStore((state) => state.error)
   const restaurantError = useCatalogStore((state) => state.restaurantError)
   const setQuery = useCatalogStore((state) => state.setQuery)
-  const setSelectedCity = useCatalogStore((state) => state.setSelectedCity)
   const setFoodPreference = useCatalogStore((state) => state.setFoodPreference)
   const toggleFilter = useCatalogStore((state) => state.toggleFilter)
   const clearFilters = useCatalogStore((state) => state.clearFilters)
@@ -75,6 +75,7 @@ export function HomePage({ searchMode = false }: { searchMode?: boolean }) {
 
   const locality = useProfileStore((state) => state.locality)
   const profileCity = useProfileStore((state) => state.city)
+  const updateCity = useProfileStore((state) => state.updateCity)
   const city = selectedCity ?? profileCity
   const cityChoices = useMemo(() => {
     const choices = new Set<string>([profileCity, ...cityOptions])
@@ -83,6 +84,7 @@ export function HomePage({ searchMode = false }: { searchMode?: boolean }) {
 
   const setActivePage = useUiStore((state) => state.setActivePage)
   const openRestaurant = useUiStore((state) => state.openRestaurant)
+  const showToast = useUiStore((state) => state.showToast)
   const askGenie = () => setActivePage('genie')
 
   useEffect(() => {
@@ -130,17 +132,22 @@ export function HomePage({ searchMode = false }: { searchMode?: boolean }) {
           </button>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.35px]">
-              Order in{' '}
-              <select
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.35px]">Order in</h1>
+              <CitySelect
                 value={city}
-                onChange={(event) => setSelectedCity(event.target.value === profileCity ? null : event.target.value)}
-                aria-label="Filter by location"
-                className="cursor-pointer appearance-none bg-paper hover:text-online"
-              >
-                {cityChoices.map((option) => <option key={option}>{option}</option>)}
-              </select>
-            </h1>
+                options={cityChoices}
+                ariaLabel="Filter by location"
+                icon={<MapPin size={16} className="shrink-0" />}
+                triggerClassName="w-auto rounded-[8px] border border-pine/40 bg-pine/15 px-2.5 py-0.5 text-[20px] leading-7 font-semibold tracking-[-0.35px] text-online hover:border-pine/70 hover:bg-pine/25"
+                onChange={(nextCity) => {
+                  if (nextCity === city) return
+                  void updateCity(nextCity).then((result) => {
+                    if (!result.ok) showToast(result.error ?? 'Could not update city')
+                  })
+                }}
+              />
+            </div>
             <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-line bg-card px-2 py-0.5 text-xs font-medium text-ink-soft">
               <span className="size-1.5 rounded-full bg-online" />
               {location}{!restaurantError && !isLoadingRestaurants && ` · ${restaurants.length} open`}

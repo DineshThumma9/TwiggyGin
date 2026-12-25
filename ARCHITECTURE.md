@@ -68,9 +68,10 @@ flowchart LR
   2. A **bounded 1-line cart summary** (capping displayed items at 3 so even a 100-item cart stays compact) to avoid blind `[different_restaurant]` errors.
   3. Remembered soft preferences from the LangGraph Postgres store.
 - **Middleware stack (`agent/middleware.py`):**
-  - `SummarizationMiddleware` — compacts long threads past 50 messages.
+  - `SummarizationMiddleware` — compacts long threads past 50 messages using `_build_aux_model(SUMMARY_PROVIDER, SUMMARY_MODEL)`. `stream_agent_events()` skips `SummarizationMiddleware*` node updates so kept `ToolMessage`s and summary text are not re-emitted into the chat UI.
   - `ModelCallLimitMiddleware` & `ToolCallLimitMiddleware` — run caps of 8 model/tool calls per turn to prevent runaway loops.
-  - `CheckoutMiddleware` renders the MCP preview and requires a new “yes” in the same thread. Orders above ₹2,000 require a second “yes”. `HumanInTheLoopMiddleware` handles cancellation and full cart replacement.
+  - `CheckoutMiddleware` (`agent/checkout.py`) renders the MCP preview and keeps `place_order` stripped from the main model. On a pending preview, plain `"yes"`/`"no"` replies hit a zero-token regex fast path; natural-language replies fall back to an isolated intent classifier (`_build_aux_model(CLASSIFIER_PROVIDER, CLASSIFIER_MODEL)`) that sees **only** the raw user message (zero tool/restaurant text), fails closed to `OTHER`, suppresses `internal_classifier` chunks from streaming, and grants a one-time `place_order` authorization. Orders above ₹2,000 require a second confirmation. `HumanInTheLoopMiddleware` handles cancellation and full cart replacement.
+  - Both auxiliary models default to `LLM_PROVIDER` when unset and run non-streaming with bounded timeout/retries (`20 s`, `max_retries=1`) and provider-specific `extra_body` via `_SUMMARY_EXTRA_BODY` (e.g., `enable_thinking: false` on NVIDIA).
   - `NormalizeToolMessagesMiddleware` — canonicalizes empty/non-string tool outputs and strips invisible Unicode characters.
   - `PromptInjectionGuardMiddleware` — screens user messages and untrusted catalog tool outputs (`search_restaurants`, `get_menu`) via `get_injection_detector()`, supporting both the default local INT8 ONNX detector (`INJECTION_DETECTOR=onnx`, `nokkela-ai/prompt-injection-guard-base`) and the Lakera Guard v2 API (`INJECTION_DETECTOR=lakera`, filtering `prompt_attack` scores for 512 MB deployments built with `PRELOAD_ONNX=0`), using bounded SHA-256 clean-message caches so already-screened messages are not re-scanned on every LLM call.
 

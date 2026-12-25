@@ -11,6 +11,7 @@ import {
 export const cartItemAddSchema = z.object({
   dish_id: z.string().trim().min(1).max(16),
   quantity: z.number().int().min(1).max(50).default(1),
+  replace_cart: z.boolean().optional(),
 })
 
 export const cartItemUpdateSchema = z.object({
@@ -64,6 +65,7 @@ export const orderItemSchema = z.object({
   dish_id: z.string(),
   dish_name: z.string(),
   veg_type: vegTypeSchema,
+  jain_friendly: z.boolean().default(false),
   spice_level: z.number().int().min(0).max(5),
   allergens: allergenListSchema,
   unit_price: z.number().int().positive(),

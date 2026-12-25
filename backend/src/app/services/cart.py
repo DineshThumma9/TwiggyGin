@@ -194,12 +194,25 @@ async def update_cart_item(
     item_id: UUID,
     payload: CartItemUpdate,
 ) -> CartRead:
+    await session.exec(select(User).where(User.id == user.id).with_for_update())
+
     result = await session.exec(
         select(CartItem).where(CartItem.id == item_id, CartItem.user_id == user.id)
     )
     cart_item = result.first()
     if cart_item is None:
         raise NotFoundError("Cart item not found.", code="cart_item_not_found")
+
+    dish = await session.get(Dish, cart_item.dish_id)
+    if dish is None:
+        raise NotFoundError("Dish not found.", code="dish_not_found")
+
+    restaurant = await session.get(Restaurant, cart_item.restaurant_id)
+    if restaurant is None:
+        raise NotFoundError("Restaurant not found.", code="restaurant_not_found")
+
+    ensure_restaurant_open(restaurant)
+    validate_dish_for_user(user, dish)
 
     cart_item.quantity = payload.quantity
     session.add(cart_item)

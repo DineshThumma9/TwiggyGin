@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 from sqlmodel import select
 
-from app.agent.agent import agent_lifespan, stream_agent_events
+from app.agent.agent import agent_lifespan, scope_thread_id, stream_agent_events
 from app.config import BACKEND_ROOT, DEFAULT_DATA_DIR
 from app.db import async_session_factory
 from app.models import User
@@ -61,7 +61,7 @@ async def _run_single_turn(
     store: Any = None,
 ) -> dict[str, Any]:
     token = create_access_token(user.id)
-    scoped_thread_id = f"{user.id}:{thread}"
+    scoped_thread_id = scope_thread_id(user.id, thread)
     started = time.perf_counter()
     reply_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []

@@ -18,8 +18,8 @@ import { isApiError } from '@/api/errors'
 import type { CatalogDish, Dish } from '@/api/schemas/catalog'
 import type { Cart as ServerCart, Order as ServerOrder, OrderPreview } from '@/api/schemas/commerce'
 import type { Allergen, OrderStatus, VegType } from '@/api/schemas/common'
-import { handleUnauthorized } from '@/lib/handle-unauthorized'
 import { getStoredToken } from '@/lib/token-storage'
+import { useAuthStore } from './auth-store'
 
 export interface CartLine {
   itemId?: string
@@ -44,6 +44,7 @@ export interface OrderItem {
   quantity: number
   lineTotal: number
   vegType: VegType
+  jainFriendly: boolean
   spiceLevel: number
   allergens: Allergen[]
   cuisine: string
@@ -81,7 +82,7 @@ interface CartState {
   fetchOrders: () => Promise<void>
   syncFromServer: () => Promise<void>
   resetLocalState: () => void
-  addDish: (dish: Dish | CatalogDish, quantity?: number) => Promise<ActionResult>
+  addDish: (dish: Dish | CatalogDish, quantity?: number, options?: { replaceCart?: boolean }) => Promise<ActionResult>
   increment: (dishId: string) => Promise<ActionResult>
   decrement: (dishId: string) => Promise<ActionResult>
   removeLine: (dishId: string) => Promise<ActionResult>
@@ -137,6 +138,7 @@ function mapServerOrder(order: ServerOrder): Order {
       quantity: item.quantity,
       lineTotal: item.line_total,
       vegType: item.veg_type,
+      jainFriendly: item.jain_friendly,
       spiceLevel: item.spice_level,
       allergens: item.allergens,
       cuisine: order.restaurant_cuisine,
@@ -146,7 +148,7 @@ function mapServerOrder(order: ServerOrder): Order {
 
 async function toActionError(error: unknown, fallback: string): Promise<ActionResult> {
   if (isApiError(error)) {
-    if (error.status === 401) await handleUnauthorized()
+    if (error.status === 401) useAuthStore.getState().signOut()
     return { ok: false, error: error.message, code: error.code }
   }
   return { ok: false, error: fallback }
@@ -167,10 +169,10 @@ export const useCartStore = create<CartState>()(
         set({ isLoadingCart: true, lastError: null })
         try {
           const cart = await apiGetCart()
-          set({ lines: mapServerCart(cart), isLoadingCart: false })
+          set({ lines: mapServerCart(cart), preview: null, isLoadingCart: false })
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            await handleUnauthorized()
+            useAuthStore.getState().signOut()
             return
           }
           set({
@@ -187,7 +189,7 @@ export const useCartStore = create<CartState>()(
           set({ orders: orders.map(mapServerOrder), isLoadingOrders: false })
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            await handleUnauthorized()
+            useAuthStore.getState().signOut()
             return
           }
           set({ isLoadingOrders: false })
@@ -207,11 +209,15 @@ export const useCartStore = create<CartState>()(
           isSubmitting: false,
           lastError: null,
         }),
-      addDish: async (dish, quantity = 1) => {
+      addDish: async (dish, quantity = 1, options) => {
         if (getStoredToken()) {
           set({ lastError: null })
           try {
-            const cart = await apiAddToCart({ dish_id: dish.id, quantity })
+            const cart = await apiAddToCart({
+              dish_id: dish.id,
+              quantity,
+              ...(options?.replaceCart ? { replace_cart: true } : {}),
+            })
             set({ lines: mapServerCart(cart), preview: null })
             return { ok: true }
           } catch (error) {
@@ -384,7 +390,16 @@ export const useCartStore = create<CartState>()(
           return { ok: true, order }
         } catch (error) {
           const result = await toActionError(error, 'Could not place order.')
-          set({ isSubmitting: false, lastError: result.error ?? null })
+          const shouldClearPreview =
+            result.code === 'confirmation_expired' ||
+            result.code === 'confirmation_used' ||
+            result.code === 'invalid_confirmation' ||
+            result.code === 'cart_changed'
+          set({
+            isSubmitting: false,
+            lastError: result.error ?? null,
+            ...(shouldClearPreview ? { preview: null } : {}),
+          })
           return result
         }
       },
@@ -411,6 +426,7 @@ export const useCartStore = create<CartState>()(
             quantity: line.quantity,
             lineTotal: line.unitPrice * line.quantity,
             vegType: line.vegType,
+            jainFriendly: line.jainFriendly,
             spiceLevel: line.spiceLevel,
             allergens: line.allergens,
             cuisine: line.cuisine,
@@ -443,7 +459,7 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: 'twiggy-genie-cart',
-      partialize: (state) => ({ lines: state.lines, orders: state.orders, preview: state.preview }),
+      partialize: (state) => ({ lines: state.lines, orders: state.orders }),
     },
   ),
 )

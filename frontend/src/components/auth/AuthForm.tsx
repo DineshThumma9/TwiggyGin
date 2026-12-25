@@ -1,8 +1,7 @@
-import { useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowRight,
-  ChevronDown,
   Eye,
   EyeOff,
   LoaderCircle,
@@ -126,57 +125,6 @@ export function PasswordField({
       }
       {...inputProps}
     />
-  )
-}
-
-interface AuthSelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  id: string
-  label: string
-  hint?: string
-  error?: string
-  icon?: ReactNode
-  options: { value: string; label: string }[]
-  containerClassName?: string
-}
-
-export function AuthSelectField({
-  id,
-  label,
-  hint,
-  error,
-  icon,
-  options,
-  containerClassName,
-  ...selectProps
-}: AuthSelectFieldProps) {
-  return (
-    <div className={containerClassName}>
-      <FieldLabel id={id} label={label} hint={hint} />
-      <div className={cn('relative', controlClasses(error))}>
-        {icon && (
-          <span className={cn('shrink-0', error ? 'text-danger' : 'text-pine')}>{icon}</span>
-        )}
-        <select
-          id={id}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-          className="h-12 min-w-0 flex-1 appearance-none bg-transparent pr-7 text-sm font-medium text-ink outline-none"
-          {...selectProps}
-        >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown
-          size={16}
-          aria-hidden="true"
-          className="pointer-events-none absolute right-3.5 text-ink-soft"
-        />
-      </div>
-      {error && <FieldError id={id} error={error} />}
-    </div>
   )
 }
 

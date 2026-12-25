@@ -55,6 +55,12 @@ def _diet_conditions(diet: DietType) -> list:
     return []
 
 
+def _reference_coords(user: User, target_city: str) -> tuple[float, float]:
+    if target_city.strip().lower() == user.city.strip().lower():
+        return user.lat, user.lng
+    return resolve_city_coords(target_city)
+
+
 def _build_restaurant_read(
     restaurant: Restaurant,
     user: User | None = None,
@@ -63,7 +69,8 @@ def _build_restaurant_read(
     distance_km: float | None = None
     eta_mins: int | None = None
     if user is not None:
-        distance_km = haversine_km(user.lat, user.lng, restaurant.lat, restaurant.lng)
+        ref_lat, ref_lng = _reference_coords(user, restaurant.city)
+        distance_km = haversine_km(ref_lat, ref_lng, restaurant.lat, restaurant.lng)
         if min_prep_minutes is not None:
             eta_mins = min_prep_minutes + estimate_travel_mins(distance_km)
 
@@ -254,6 +261,7 @@ async def get_menu(
 
     dishes = list((await session.exec(stmt.order_by(Dish.price, Dish.name))).all())
 
+    ref_coords = _reference_coords(user, restaurant.city) if user is not None else None
     filtered = [
         DishRead(
             id=dish.id,
@@ -266,8 +274,13 @@ async def get_menu(
             price=dish.price,
             prep_minutes=dish.prep_minutes,
             rating=dish.rating,
-            eta_mins=estimate_eta_mins(user, restaurant, dish.prep_minutes)
-            if user is not None
+            eta_mins=(
+                dish.prep_minutes
+                + estimate_travel_mins(
+                    haversine_km(ref_coords[0], ref_coords[1], restaurant.lat, restaurant.lng)
+                )
+            )
+            if ref_coords is not None
             else None,
         )
         for dish in dishes
@@ -334,11 +347,12 @@ async def search_dishes(
     for allergen in blocked_allergens:
         stmt = stmt.where(not_(_allergen_contains(allergen)))
 
-    ref_lat, ref_lng = (
-        (user.lat, user.lng)
-        if user is not None
-        else resolve_city_coords(effective_city or "Bengaluru")
-    )
+    if user is not None and (
+        not effective_city or effective_city.strip().lower() == user.city.strip().lower()
+    ):
+        ref_lat, ref_lng = user.lat, user.lng
+    else:
+        ref_lat, ref_lng = resolve_city_coords(effective_city or "Bengaluru")
 
     def to_read(dish: Dish, restaurant: Restaurant) -> CatalogDishRead:
         distance_km = haversine_km(ref_lat, ref_lng, restaurant.lat, restaurant.lng)

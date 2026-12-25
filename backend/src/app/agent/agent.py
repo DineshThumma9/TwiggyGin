@@ -38,6 +38,11 @@ from app.services.auth import get_user_by_id
 from app.services.cart import get_cart
 
 
+def scope_thread_id(user_id: Any, thread_id: str) -> str:
+    """Build the per-user checkpointer thread key used across web, CLI, and evals."""
+    return f"user-{user_id}:{thread_id}"
+
+
 from dataclasses import dataclass
 from langchain.tools import ToolRuntime, tool
 from langgraph.store.postgres.aio import AsyncPostgresStore

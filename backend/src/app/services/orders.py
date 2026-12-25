@@ -101,6 +101,7 @@ def _build_order_read_from(
                 dish_id=item.dish_id,
                 dish_name=item.dish_name,
                 veg_type=dish.veg_type if dish is not None else VegType.VEG,
+                jain_friendly=dish.jain_friendly if dish is not None else False,
                 spice_level=dish.spice_level if dish is not None else 2,
                 allergens=list(dish.allergens) if dish is not None else [],
                 unit_price=item.unit_price,
@@ -223,6 +224,9 @@ async def place_order(
     user: User,
     payload: PlaceOrderRequest,
 ) -> OrderRead:
+    # Serialize checkout per user so concurrent requests cannot race on cart reads/deletes.
+    await session.exec(select(User).where(User.id == user.id).with_for_update())
+
     now = utc_now()
     result = await session.exec(
         select(OrderConfirmation).where(

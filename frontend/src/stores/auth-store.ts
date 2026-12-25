@@ -55,6 +55,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     return restorePromise
   },
   signIn: async (payload) => {
+    useCartStore.getState().resetLocalState()
+    useGenieStore.getState().resetChat()
     const response = await loginRequest(payload)
     setStoredToken(response.token)
     useProfileStore.getState().syncFromUser(response.user)
@@ -63,6 +65,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     return response.user
   },
   signUp: async (payload) => {
+    useCartStore.getState().resetLocalState()
+    useGenieStore.getState().resetChat()
     const response = await signupRequest(payload)
     setStoredToken(response.token)
     useProfileStore.getState().syncFromUser(response.user)

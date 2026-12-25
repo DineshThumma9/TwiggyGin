@@ -5,8 +5,10 @@ import { getMe, updateMe } from '@/api/endpoints/auth'
 import { isApiError } from '@/api/errors'
 import type { Allergen, DietType } from '@/api/schemas/common'
 import type { User } from '@/api/schemas/auth'
-import { handleUnauthorized } from '@/lib/handle-unauthorized'
 import { getStoredToken } from '@/lib/token-storage'
+import { useAuthStore } from './auth-store'
+import { useCartStore } from './cart-store'
+import { useCatalogStore } from './catalog-store'
 
 interface ProfileSaveResult {
   ok: boolean
@@ -17,16 +19,20 @@ interface ProfileState {
   name: string
   email: string
   city: string
+  address: string
   locality: string
   diet: DietType
   allergens: Allergen[]
   defaultBudget: number
   isSaving: boolean
   isAuthenticated: boolean
+  setCity: (city: string) => void
+  setAddress: (address: string) => void
   setDiet: (diet: DietType) => void
   toggleAllergen: (allergen: Allergen) => void
   setDefaultBudget: (amount: number) => void
   loadProfile: () => Promise<void>
+  updateCity: (city: string) => Promise<ProfileSaveResult>
   savePreferences: () => Promise<ProfileSaveResult>
   syncFromUser: (user: User) => void
   clearAccount: () => void
@@ -53,6 +59,7 @@ const guestProfile = {
   name: 'Guest',
   email: '',
   city: 'Bengaluru',
+  address: '',
   locality: 'City centre',
   diet: 'veg' as DietType,
   allergens: [] as Allergen[],
@@ -68,10 +75,10 @@ function displayNameFromEmail(email: string): string {
     .join(' ')
 }
 
-function localityFromUser(user: User): string {
-  const address = user.address.trim()
-  if (!address) return 'City centre'
-  return address.split(',')[0]?.trim() || address
+function localityFromAddress(address: string): string {
+  const trimmed = address.trim()
+  if (!trimmed) return 'City centre'
+  return trimmed.split(',')[0]?.trim() || trimmed
 }
 
 function profileFieldsFromUser(user: User) {
@@ -79,7 +86,8 @@ function profileFieldsFromUser(user: User) {
     name: displayNameFromEmail(user.email),
     email: user.email,
     city: user.city,
-    locality: localityFromUser(user),
+    address: user.address,
+    locality: localityFromAddress(user.address),
     diet: user.diet,
     allergens: user.allergens,
     defaultBudget: user.default_budget,
@@ -93,6 +101,8 @@ export const useProfileStore = create<ProfileState>()(
       ...guestProfile,
       isSaving: false,
       isAuthenticated: Boolean(getStoredToken()),
+      setCity: (city) => set({ city }),
+      setAddress: (address) => set({ address, locality: localityFromAddress(address) }),
       setDiet: (diet) => set({ diet }),
       toggleAllergen: (allergen) =>
         set((state) => ({
@@ -112,27 +122,65 @@ export const useProfileStore = create<ProfileState>()(
           set(profileFieldsFromUser(user))
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            await handleUnauthorized()
+            useAuthStore.getState().signOut()
           }
         }
       },
-      savePreferences: async () => {
-        const { diet, allergens, defaultBudget } = get()
+      updateCity: async (rawCity) => {
+        const cleanCity = rawCity.trim() || 'Bengaluru'
+        useCatalogStore.getState().setSelectedCity(null)
         if (!getStoredToken()) {
-          set({ isAuthenticated: false })
+          set({ city: cleanCity, isAuthenticated: false })
+          return { ok: true }
+        }
+        set({ isSaving: true })
+        try {
+          const user = await updateMe({ city: cleanCity })
+          set(profileFieldsFromUser(user))
+          useAuthStore.setState((state) => (state.user ? { user } : {}))
+          void useCartStore.getState().fetchCart()
+          return { ok: true }
+        } catch (error) {
+          if (isApiError(error) && error.status === 401) useAuthStore.getState().signOut()
+          return {
+            ok: false,
+            error: isApiError(error)
+              ? error.message
+              : 'Could not update city. Please try again.',
+          }
+        } finally {
+          set({ isSaving: false })
+        }
+      },
+      savePreferences: async () => {
+        const { city, address, diet, allergens, defaultBudget } = get()
+        const cleanCity = city.trim() || 'Bengaluru'
+        const cleanAddress = address.trim()
+        useCatalogStore.getState().setSelectedCity(null)
+        if (!getStoredToken()) {
+          set({
+            city: cleanCity,
+            address: cleanAddress,
+            locality: localityFromAddress(cleanAddress),
+            isAuthenticated: false,
+          })
           return { ok: true }
         }
         set({ isSaving: true })
         try {
           const user = await updateMe({
+            city: cleanCity,
+            address: cleanAddress,
             diet,
             allergens,
             default_budget: defaultBudget,
           })
           set(profileFieldsFromUser(user))
+          useAuthStore.setState((state) => (state.user ? { user } : {}))
+          void useCartStore.getState().fetchCart()
           return { ok: true }
         } catch (error) {
-          if (isApiError(error) && error.status === 401) await handleUnauthorized()
+          if (isApiError(error) && error.status === 401) useAuthStore.getState().signOut()
           return {
             ok: false,
             error: isApiError(error)
@@ -152,6 +200,7 @@ export const useProfileStore = create<ProfileState>()(
         name: state.name,
         email: state.email,
         city: state.city,
+        address: state.address,
         locality: state.locality,
         diet: state.diet,
         allergens: state.allergens,

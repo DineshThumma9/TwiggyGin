@@ -134,3 +134,31 @@ async def test_update_remove_and_clear_cart(session):
     cleared = await clear_cart(session, user)
     assert cleared.items == []
     assert cleared.item_count == 0
+
+
+async def test_update_cart_item_enforces_guardrails(session):
+    user = await persist(session, make_user(diet=DietType.VEG, allergens=[]))
+    restaurant = await persist(session, make_restaurant(is_open=True))
+    dish = await persist(session, make_dish(restaurant.id, allergens=["peanut"]))
+    cart = await add_to_cart(session, user, CartItemAdd(dish_id=dish.id, quantity=1))
+    item_id = cart.items[0].id
+
+    from app.schemas import CartItemUpdate
+
+    # Rejects quantity increase after the user adds a conflicting allergen.
+    user.allergens = ["peanut"]
+    session.add(user)
+    await session.commit()
+    with pytest.raises(GuardrailError) as exc:
+        await update_cart_item(session, user, item_id, CartItemUpdate(quantity=3))
+    assert exc.value.code == "allergen_conflict"
+
+    # Rejects quantity increase after the restaurant closes.
+    user.allergens = []
+    restaurant.is_open = False
+    session.add(user)
+    session.add(restaurant)
+    await session.commit()
+    with pytest.raises(GuardrailError) as exc:
+        await update_cart_item(session, user, item_id, CartItemUpdate(quantity=3))
+    assert exc.value.code == "restaurant_closed"

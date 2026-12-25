@@ -5,7 +5,6 @@ import { FoodImage } from '@/components/food/FoodImage'
 import type { CatalogDish } from '@/api/schemas/catalog'
 import { addDishWithToast } from '@/lib/cart-actions'
 import { dietAllows, findAllergenConflicts, pickDishesForProfile } from '@/lib/dish-picks'
-import { getStoredToken } from '@/lib/token-storage'
 import { cn, formatRupees } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { cartEta, cartSubtotal, useCartStore } from '@/stores/cart-store'
@@ -31,7 +30,7 @@ export function CartPage() {
   const placeOrder = useCartStore((state) => state.placeOrder)
 
   const [highValueConfirmed, setHighValueConfirmed] = useState(false)
-  const hasToken = Boolean(getStoredToken())
+  const isAuthenticated = useAuthStore((state) => state.status === 'authenticated')
 
   useEffect(() => {
     void fetchCart()
@@ -78,7 +77,7 @@ export function CartPage() {
   }
 
   const handlePreviewCheckout = async () => {
-    if (!hasToken) {
+    if (!isAuthenticated) {
       const order = placeOrder(instructions)
       if (!order) return
       showToast(`Order placed · ${formatRupees(order.totalAmount)}`)
@@ -287,7 +286,7 @@ export function CartPage() {
               onClick={() => void (preview ? handleConfirmOrder() : handlePreviewCheckout())}
               className="flex w-full items-center justify-center gap-1 rounded-[6px] bg-pine py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
-              {isSubmitting ? 'Processing…' : preview ? 'Confirm order' : hasToken ? 'Review order' : 'Place order'}
+              {isSubmitting ? 'Processing…' : preview ? 'Confirm order' : isAuthenticated ? 'Review order' : 'Place order'}
               {' · '}{formatRupees(total)} <ArrowRight size={15} />
             </button>
             {preview ? (
@@ -306,7 +305,7 @@ export function CartPage() {
           <section className={cn(panel, 'space-y-1 p-4')}>
             <h2 className="text-sm font-medium">Delivering to</h2>
             <p className="font-medium">{locality}, {city}</p>
-            <p className="break-words text-ink-soft">{address || (hasToken ? 'Loading address…' : 'Demo address')}</p>
+            <p className="break-words text-ink-soft">{address || (isAuthenticated ? 'Loading address…' : 'Demo address')}</p>
           </section>
         </aside>
       </div>

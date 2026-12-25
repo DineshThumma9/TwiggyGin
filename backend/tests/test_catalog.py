@@ -243,3 +243,54 @@ async def test_search_restaurants_combines_dish_name_diet_and_price_on_same_row(
         )
         assert resp.status_code == 200
         assert [r["id"] for r in resp.json()] == ["R102"]
+
+
+async def test_cross_city_eta_uses_target_city_coords(wired_app, session):
+    from app.security import create_access_token
+    from tests.factories import make_user
+
+    user = await persist(session, make_user(city="Bengaluru"))
+    delhi_rest = await persist(
+        session,
+        make_restaurant(
+            id="R201",
+            name="Delhi Dosa",
+            city="Delhi",
+            cuisine="South Indian",
+            lat=28.62,
+            lng=77.21,
+            is_open=True,
+        ),
+    )
+    await persist(
+        session,
+        make_dish(
+            id="D201",
+            restaurant_id=delhi_rest.id,
+            name="Delhi Masala Dosa",
+            veg_type=VegType.VEG,
+            prep_minutes=15,
+        ),
+    )
+
+    token = create_access_token(user.id)
+    headers = {"Authorization": f"Bearer {token}"}
+    transport = httpx.ASGITransport(app=wired_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        restaurants = (
+            await client.get("/api/restaurants", params={"city": "Delhi"}, headers=headers)
+        ).json()
+        assert len(restaurants) == 1
+        assert restaurants[0]["eta_mins"] < 60
+
+        dishes = (
+            await client.get("/api/dishes", params={"city": "Delhi"}, headers=headers)
+        ).json()
+        assert len(dishes) == 1
+        assert dishes[0]["eta_mins"] < 60
+
+        menu = (
+            await client.get(f"/api/restaurants/{delhi_rest.id}/menu", headers=headers)
+        ).json()
+        assert menu["restaurant"]["eta_mins"] < 60
+        assert menu["dishes"][0]["eta_mins"] < 60

@@ -28,7 +28,10 @@ def test_cli_turn_outputs_compact_json(monkeypatch):
     async def fake_lifespan():
         yield ("cp", "store")
 
-    async def fake_stream_agent_events(**_kwargs):
+    captured: dict[str, str] = {}
+
+    async def fake_stream_agent_events(**kwargs):
+        captured["scoped_thread_id"] = kwargs["scoped_thread_id"]
         yield ("tool_start", {"name": "search_restaurants", "args": {"city": "Pune"}})
         yield ("token", {"text": "Found 2 restaurants."})
         yield ("done", {"thread_id": "t1", "usage": {"total_tokens": 42, "cost_usd": 0.001}})
@@ -39,6 +42,7 @@ def test_cli_turn_outputs_compact_json(monkeypatch):
 
     result = runner.invoke(cli_module.app, ["turn", "Find veg food", "--thread", "t1"])
     assert result.exit_code == 0
+    assert captured["scoped_thread_id"] == f"user-{fake_user.id}:t1"
     payload = json.loads(result.stdout)
     assert payload["thread_id"] == "t1"
     assert payload["reply"] == "Found 2 restaurants."

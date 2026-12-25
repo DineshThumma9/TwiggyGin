@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Home, Mail, MapPin, ShieldCheck } from 'lucide-react'
 
 import { updateMe } from '@/api/endpoints/auth'
@@ -7,11 +7,11 @@ import {
   AuthErrorBanner,
   AuthField,
   AuthFormCard,
-  AuthSelectField,
   AuthSubmitButton,
   PasswordField,
 } from '@/components/auth/AuthForm'
 import { AuthLayout } from '@/components/auth/AuthLayout'
+import { CitySelect } from '@/components/layout/CitySelect'
 import { formatRupees } from '@/lib/utils'
 import {
   validateSignupInput,
@@ -27,8 +27,6 @@ import {
 } from '@/stores/profile-store'
 import type { Allergen, DietType } from '@/api/schemas/common'
 import { cn } from '@/lib/utils'
-
-const cityOptions = catalogCityOptions.map((city) => ({ value: city, label: city }))
 
 type SignupStep = 'account' | 'preferences'
 
@@ -90,6 +88,7 @@ export function SignupPage() {
   const [errors, setErrors] = useState<SignupFieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const justSignedUpRef = useRef(false)
 
   // Step 2: skippable preferences
   const [city, setCity] = useState('Bengaluru')
@@ -99,7 +98,7 @@ export function SignupPage() {
   const [defaultBudget, setDefaultBudget] = useState(500)
 
   useEffect(() => {
-    if (status === 'authenticated' && step === 'account') {
+    if (status === 'authenticated' && step === 'account' && !justSignedUpRef.current) {
       navigate('/', { replace: true })
     }
   }, [status, step])
@@ -135,10 +134,12 @@ export function SignupPage() {
     if (!data) return
 
     setPending(true)
+    justSignedUpRef.current = true
     try {
       await signUp(data)
       setStep('preferences')
     } catch (error) {
+      justSignedUpRef.current = false
       if (isApiError(error) && error.code === 'email_exists') {
         setErrors({ email: error.message })
       } else {
@@ -166,6 +167,7 @@ export function SignupPage() {
         default_budget: defaultBudget,
       })
       useProfileStore.getState().syncFromUser(updatedUser)
+      useAuthStore.setState((state) => (state.user ? { user: updatedUser } : {}))
       navigate('/', { replace: true })
     } catch (error) {
       setFormError(
@@ -206,14 +208,20 @@ export function SignupPage() {
           <form onSubmit={handlePreferencesSubmit} noValidate className="space-y-5">
             {formError && <AuthErrorBanner message={formError} />}
 
-            <AuthSelectField
-              id="prefs-city"
-              label="City"
-              icon={<MapPin size={16} />}
-              options={cityOptions}
-              value={city}
-              onChange={(event) => setCity(event.target.value)}
-            />
+            <div>
+              <label htmlFor="prefs-city" className="mb-1.5 block text-xs font-semibold text-ink">
+                City
+              </label>
+              <CitySelect
+                id="prefs-city"
+                value={city}
+                options={catalogCityOptions}
+                ariaLabel="City"
+                icon={<MapPin size={16} className="shrink-0 text-pine" />}
+                triggerClassName="h-12 rounded-2xl border border-line bg-paper px-3.5 text-sm font-medium text-ink hover:bg-mist/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine/35"
+                onChange={(nextCity) => setCity(nextCity)}
+              />
+            </div>
 
             <AuthField
               id="prefs-address"

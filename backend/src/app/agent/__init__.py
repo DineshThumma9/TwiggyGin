@@ -1,6 +1,7 @@
 from app.agent.agent import (
     agent_lifespan,
     compiled_agent,
+    scope_thread_id,
     stream_agent_events,
 )
 from app.agent.middleware import (
@@ -23,5 +24,6 @@ __all__ = [
     "canonicalize_text",
     "compiled_agent",
     "get_injection_detector",
+    "scope_thread_id",
     "stream_agent_events",
 ]

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
-from app.agent import stream_agent_events
+from app.agent import scope_thread_id, stream_agent_events
 from app.deps import _bearer_scheme, get_current_user
 from app.exceptions import BadRequestError, UnauthorizedError
 from app.models import User
@@ -74,7 +74,7 @@ async def stream_chat(
         raise BadRequestError("Provide either a message or interrupt decisions.")
 
     public_thread_id = (payload.thread_id or "").strip() or uuid4().hex
-    scoped_thread_id = f"user-{user.id}:{public_thread_id}"
+    scoped_thread_id = scope_thread_id(user.id, public_thread_id)
     token = credentials.credentials
     checkpointer = getattr(request.app.state, "checkpointer", None)
     store = getattr(request.app.state,"store",None)

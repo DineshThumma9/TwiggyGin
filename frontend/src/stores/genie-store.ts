@@ -9,8 +9,8 @@ import {
 } from '@/api/endpoints/chat'
 import { ApiError } from '@/api/errors'
 import type { OrderPreview } from '@/api/schemas/commerce'
-import { handleUnauthorized } from '@/lib/handle-unauthorized'
 import { getStoredToken } from '@/lib/token-storage'
+import { useAuthStore } from './auth-store'
 import { useCartStore } from './cart-store'
 import { useUiStore } from './ui-store'
 
@@ -205,7 +205,7 @@ async function runStreamTurn(
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
     if (error instanceof ApiError && error.status === 401) {
-      handleUnauthorized()
+      useAuthStore.getState().signOut()
       return
     }
     const message =

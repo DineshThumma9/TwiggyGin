@@ -28,7 +28,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT / "src"))
 
-from app.agent import agent_lifespan, stream_agent_events  # noqa: E402
+from app.agent import agent_lifespan, scope_thread_id, stream_agent_events  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.db import async_session_factory  # noqa: E402
 from app.models import DietType, Dish, Restaurant, User  # noqa: E402
@@ -471,7 +471,7 @@ async def _evaluate_intent(
             ),
         )
     public_thread_id = f"eval-{intent_id}-{uuid4().hex[:8]}"
-    scoped_thread_id = f"user-{user.id}:{public_thread_id}"
+    scoped_thread_id = scope_thread_id(user.id, public_thread_id)
 
     started = time.perf_counter()
     all_turns: list[dict[str, Any]] = []

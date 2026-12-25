@@ -1,15 +1,26 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Check } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, Check, MapPin } from 'lucide-react'
 
+import { CitySelect } from '@/components/layout/CitySelect'
 import { handleAppLinkClick, navigate } from '@/lib/navigation'
 import { cn, formatRupees } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import { cityOptions } from '@/stores/catalog-store'
 import { allergenOptions, dietOptions, useProfileStore } from '@/stores/profile-store'
 import { useThemeStore } from '@/stores/theme-store'
 import { useUiStore } from '@/stores/ui-store'
 import './ProfilePage.css'
 
-const mcpTools = ['search_restaurants', 'get_menu', 'add_to_cart', 'place_order']
+const mcpTools = [
+  'search_restaurants',
+  'get_menu',
+  'add_to_cart',
+  'view_cart',
+  'preview_order',
+  'place_order',
+  'track_order',
+  'cancel_order',
+]
 const panel = 'rounded-[8px] border border-line bg-card p-4'
 const primary = 'rounded-[6px] bg-pine text-white transition-opacity duration-100 hover:opacity-90'
 const secondary = 'rounded-[6px] border border-line bg-card px-3 py-1 hover:bg-mist'
@@ -19,10 +30,13 @@ export function ProfilePage() {
   const name = useProfileStore((state) => state.name)
   const email = useProfileStore((state) => state.email)
   const city = useProfileStore((state) => state.city)
+  const address = useProfileStore((state) => state.address)
   const locality = useProfileStore((state) => state.locality)
   const diet = useProfileStore((state) => state.diet)
   const allergens = useProfileStore((state) => state.allergens)
   const defaultBudget = useProfileStore((state) => state.defaultBudget)
+  const setCity = useProfileStore((state) => state.setCity)
+  const setAddress = useProfileStore((state) => state.setAddress)
   const setDiet = useProfileStore((state) => state.setDiet)
   const toggleAllergen = useProfileStore((state) => state.toggleAllergen)
   const setDefaultBudget = useProfileStore((state) => state.setDefaultBudget)
@@ -56,7 +70,9 @@ export function ProfilePage() {
 
   const initial = name.trim().charAt(0).toUpperCase() || 'A'
   const dietLabel = dietOptions.find((option) => option.id === diet)?.label ?? diet
+  const cityChoices = useMemo(() => [...new Set([city, ...cityOptions])], [city])
   const rules = [
+    { label: 'Location', value: `${locality}, ${city}` },
     { label: 'Diet', value: diet === 'nonveg' ? 'All dishes' : `${dietLabel} only` },
     {
       label: 'Allergens',
@@ -131,8 +147,37 @@ export function ProfilePage() {
 
           <section className={cn(panel, 'flex flex-col gap-4')}>
             <div>
-              <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Food preferences</h2>
+              <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">Location &amp; food preferences</h2>
               <p className="text-ink-soft">Enforced automatically on every Genie query.</p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="profile-city" className="font-medium">City</label>
+                <CitySelect
+                  id="profile-city"
+                  value={city}
+                  options={cityChoices}
+                  disabled={isSaving}
+                  ariaLabel="City"
+                  icon={<MapPin size={14} className="shrink-0 text-online" />}
+                  triggerClassName="rounded-[6px] border border-line bg-paper px-3 py-2 text-ink hover:bg-mist focus-visible:outline-none focus-visible:border-pine"
+                  onChange={(nextCity) => setCity(nextCity)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="profile-address" className="font-medium">Delivery address</label>
+                <input
+                  id="profile-address"
+                  type="text"
+                  maxLength={500}
+                  value={address}
+                  disabled={isSaving}
+                  placeholder="Area, street, landmark"
+                  onChange={(event) => setAddress(event.target.value)}
+                  className="rounded-[6px] border border-line bg-paper px-3 py-2 text-ink outline-none placeholder:text-ink-soft focus:border-pine disabled:opacity-60"
+                />
+              </div>
             </div>
 
             <div role="group" aria-labelledby="diet-label" className="space-y-2">

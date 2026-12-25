@@ -232,7 +232,7 @@ function orderItemToCatalogDish(order: Order, item: Order['items'][number]): Cat
     restaurant_id: order.restaurantId,
     name: item.name,
     veg_type: item.vegType,
-    jain_friendly: false,
+    jain_friendly: item.jainFriendly,
     spice_level: item.spiceLevel,
     allergens: item.allergens,
     price: item.unitPrice,

@@ -81,6 +81,7 @@ async def test_place_order_creates_order_clears_cart_and_marks_confirmation_used
     assert order.items[0].dish_name == dish.name
     assert order.items[0].line_total == 300
     assert order.items[0].veg_type == dish.veg_type
+    assert order.items[0].jain_friendly == dish.jain_friendly
     assert order.items[0].spice_level == dish.spice_level
     assert order.items[0].allergens == dish.allergens
 

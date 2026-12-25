@@ -77,6 +77,8 @@ See [`backend/.env.example`](backend/.env.example) for the full template. Key se
 | `ENABLE_EVAL_AUTH` | Set `true` to enable `POST /api/eval/token` |
 | `MCP_URL` | Streamable HTTP MCP URL used by Genie (`http://localhost:8000/mcp/`) |
 | `LLM_PROVIDER` | Active provider (`mistral`, `groq`, `nvidia`, `sarvam`, `openrouter`, `gemini`, `ollama`, etc.) |
+| `SUMMARY_PROVIDER` / `SUMMARY_MODEL` | Optional override for `SummarizationMiddleware` (defaults to `LLM_PROVIDER`, non-streaming with 20 s timeout / 1 retry) |
+| `CLASSIFIER_PROVIDER` / `CLASSIFIER_MODEL` | Optional override for `CheckoutMiddleware`'s isolated confirmation-intent classifier (defaults to `LLM_PROVIDER`, non-streaming with 20 s timeout / 1 retry) |
 | `SARVAM_API_KEY` / `SARVAM_MODEL` | For `LLM_PROVIDER=sarvam`, set the API key and optionally override the default model `sarvam-105b`. |
 | `MISTRAL_API_KEY` / `GROQ_API_KEY` / `NVIDIA_API_KEY` / `OPENROUTER_API_KEY` | Provider API keys (only the active provider is required; `NVIDIA_API_KEY` + `NVIDIA_MODEL` can be kept ready as a fallback) |
 | `INJECTION_DETECTOR` | Prompt-injection backend: `onnx` (default local INT8 model) or `lakera` (Lakera Guard v2 API for low-RAM hosts) |
@@ -176,6 +178,11 @@ uv run python scripts/run_mcp_evals.py      # -> evals/mcp_direct_report.json
 
 # 4. Prompt-injection guardrail eval (requires Ollama on 127.0.0.1:11434)
 uv run python scripts/run_guardrail_evals.py --model tev1:4b --limit 20
+
+# 5. Interactive/scriptable Genie CLI (single turn, multi-turn replay, targeted evals)
+uv run genie list-intents --pretty
+uv run genie replay --email <user-email> --thread demo "order something spicy under 300" "make it two"
+uv run genie eval --id 1 --id 5 --pretty
 ```
 
 ---
