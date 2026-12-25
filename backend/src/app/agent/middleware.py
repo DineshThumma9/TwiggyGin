@@ -392,17 +392,33 @@ _DEFAULT_SUMMARY_MODELS: dict[str, str] = {
     "mistral": "mistral-small-latest",
     "cerebras": "llama3.1-8b",
 }
+_SUMMARY_EXTRA_BODY: dict[str, dict[str, Any]] = {
+    "nvidia": {"chat_template_kwargs": {"enable_thinking": False}},
+}
 
 
 def _get_middleware(user: User | None = None) -> list[Any]:
     summary_provider = (settings.summary_provider or settings.llm_provider).lower()
     summary_model = settings.summary_model or _DEFAULT_SUMMARY_MODELS.get(summary_provider)
     summary_llm = _get_model(summary_model, summary_provider)
-    classifier_llm = (
-        summary_llm.bind(extra_body={"chat_template_kwargs": {"enable_thinking": False}})
-        if summary_provider == "nvidia" and hasattr(summary_llm, "bind")
-        else summary_llm
-    )
+    # Keep summaries and the 1-word classifier non-streaming with tight bounds on any provider.
+    if hasattr(summary_llm, "model_copy"):
+        overrides = {
+            k: v
+            for k, v in (
+                ("request_timeout", 20.0),
+                ("timeout", 20.0),
+                ("max_retries", 1),
+                ("streaming", False),
+                ("disable_streaming", True),
+            )
+            if hasattr(summary_llm, k)
+        }
+        if overrides:
+            summary_llm = summary_llm.model_copy(update=overrides)
+    if (extra_body := _SUMMARY_EXTRA_BODY.get(summary_provider)) and hasattr(summary_llm, "bind"):
+        summary_llm = summary_llm.bind(extra_body=extra_body)
+    classifier_llm = summary_llm
     return [
         SummarizationMiddleware(
             trigger=("messages", 50),
