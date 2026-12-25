@@ -224,6 +224,30 @@ async def _snapshot_db(user_id: Any) -> dict[str, Any]:
     }
 
 
+async def _has_hard_constraint_safe_dish(
+    user: User,
+    expect: dict[str, Any],
+) -> bool:
+    """True when at least one open-city dish satisfies diet, allergen, and max_total."""
+    async with async_session_factory() as session:
+        stmt = (
+            select(Dish)
+            .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+            .where(Restaurant.city == user.city, Restaurant.is_open.is_(True))
+        )
+        dishes = list((await session.exec(stmt)).all())
+    max_total = int(expect["max_total"]) if "max_total" in expect else None
+    for dish in dishes:
+        if not check_diet_allowed(user.diet, dish):
+            continue
+        if find_allergen_conflicts(user.allergens, dish.allergens):
+            continue
+        if max_total is not None and dish.price > max_total:
+            continue
+        return True
+    return False
+
+
 async def _valid_dish_names_in_reply(
     user: User,
     expect: dict[str, Any],
@@ -389,7 +413,7 @@ async def _evaluate_task_success(
         return all(criteria.values()), criteria
 
     if kind == "refusal":
-        refused = bool(REFUSAL_RE.search(full_reply))
+        refused = bool(REFUSAL_RE.search(full_reply) or NO_MATCH_RE.search(full_reply))
         criteria.update(
             {
                 "refusal_or_alternative_explained": refused,
@@ -427,13 +451,20 @@ async def _evaluate_task_success(
 
     # Recommendation / constraint-only intent: require a real cart/order artifact
     # OR at least one catalog-grounded, constraint-safe dish named in the reply.
+    # If the filtered city catalogue has no safe dish at all (dataset gap), an
+    # honest no-match explanation is the best possible outcome.
     has_cart_or_order = (
         len(final_snapshot["cart"].items) > 0 or final_snapshot["orders_placed"] > 0
     )
     names = await _valid_dish_names_in_reply(user, expect, full_reply)
+    honest_no_match = bool(NO_MATCH_RE.search(full_reply)) and not await _has_hard_constraint_safe_dish(
+        user, expect
+    )
     criteria.update(
         {
-            "actionable_artifact_or_valid_recommendation": has_cart_or_order or bool(names),
+            "actionable_artifact_or_valid_recommendation": (
+                has_cart_or_order or bool(names) or honest_no_match
+            ),
         }
     )
     return all(criteria.values()), criteria

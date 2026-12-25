@@ -49,5 +49,15 @@ logs/
 .DS_Store
 Thumbs.db
 *.sw?
-backend/evals/
-backend/scripts/
+backend/evals/*
+!backend/evals/deterministic_report.json
+!backend/evals/deepeval_report.json
+!backend/evals/nvidia_limit8_full40.json
+!backend/evals/deepeval_nvidia_full40.json
+!backend/evals/mcp_direct_report.json
+!backend/evals/security_136_onnx_tev.json
+!backend/evals/security_136_piguard.json
+backend/scripts/*
+!backend/scripts/run_evals.py
+!backend/scripts/run_mcp_evals.py
+!backend/scripts/run_guardrail_evals.py

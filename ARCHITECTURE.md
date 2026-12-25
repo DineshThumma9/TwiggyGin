@@ -14,7 +14,7 @@ flowchart LR
         CHAT["Chat Router (/api/chat/stream)"]
         MCP["MCP Server (/mcp, Streamable HTTP)"]
         AGENT["Genie Agent (LangChain + LangGraph)"]
-        GUARD["Code Guardrails + ONNX Injection Guard"]
+        GUARD["Code Guardrails + Injection Guard (ONNX / Lakera)"]
         SVC["Shared Service Layer (auth, catalog, cart, orders)"]
     end
 
@@ -24,8 +24,8 @@ flowchart LR
         STORE["LangGraph Store (long-term preferences)"]
     end
 
-    LLM["Configured LLM Provider (Mistral / Groq / NVIDIA / OpenRouter)"]
-    LS["LangSmith Tracing (project: twig)"]
+    LLM["Configured LLM Provider (Sarvam / NVIDIA / Mistral / Groq / OpenRouter)"]
+    LS["LangSmith Tracing (twig / twig-prod)"]
 
     UI -->|JWT + JSON| REST
     UI -->|JWT + SSE| CHAT
@@ -72,7 +72,7 @@ flowchart LR
   - `ModelCallLimitMiddleware` & `ToolCallLimitMiddleware` — run caps of 8 model/tool calls per turn to prevent runaway loops.
   - `CheckoutMiddleware` renders the MCP preview and requires a new “yes” in the same thread. Orders above ₹2,000 require a second “yes”. `HumanInTheLoopMiddleware` handles cancellation and full cart replacement.
   - `NormalizeToolMessagesMiddleware` — canonicalizes empty/non-string tool outputs and strips invisible Unicode characters.
-  - `PromptInjectionGuardMiddleware` — screens user messages and untrusted catalog tool outputs (`search_restaurants`, `get_menu`) with a local INT8 ONNX prompt-injection detector, using bounded SHA-256 clean-message caches so already-screened messages are not re-scanned on every LLM call.
+  - `PromptInjectionGuardMiddleware` — screens user messages and untrusted catalog tool outputs (`search_restaurants`, `get_menu`) via `get_injection_detector()`, supporting both the default local INT8 ONNX detector (`INJECTION_DETECTOR=onnx`, `nokkela-ai/prompt-injection-guard-base`) and the Lakera Guard v2 API (`INJECTION_DETECTOR=lakera`, filtering `prompt_attack` scores for 512 MB deployments built with `PRELOAD_ONNX=0`), using bounded SHA-256 clean-message caches so already-screened messages are not re-scanned on every LLM call.
 
 ### 5. Genie Web App (`frontend/src/`)
 - Vite + React + TypeScript + Zustand + Tailwind CSS.

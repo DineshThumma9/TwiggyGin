@@ -43,22 +43,26 @@ Open `http://localhost:5173`.
 
 ## Deployment
 
-The root [Render Blueprint](render.yaml) configures the Docker backend and
+### Live Production (Vercel + Northflank)
+- **Frontend (Vercel):** Deployed from the `frontend` Root Directory (`Vite` preset) at `https://twiggydg.vercel.app` with `VITE_API_BASE_URL` pointing to the backend origin.
+- **Backend & DB (Northflank `europe-west`):** Always-on `nf-compute-20` (512 MB) container built from [`backend/Dockerfile`](backend/Dockerfile) with `--build-arg PRELOAD_ONNX=0` and `INJECTION_DETECTOR=lakera`, backed by a managed PostgreSQL addon (`twiggy-db`) and seeded via `python -m app.seed`. `db.py` maps libpq `sslmode` query parameters to `asyncpg` `connect_args["ssl"]` while preserving `DATABASE_URL` for `psycopg` checkpointing.
+
+### Render Blueprint (Alternative 2 GB+ Setup)
+The root [Render Blueprint](render.yaml) configures the Docker backend (`1c-2g`) and
 PostgreSQL in Singapore. Supply `SARVAM_API_KEY` when creating the Blueprint.
 Render generates the JWT secret and supplies the internal database URL.
 The app selects asyncpg for PostgreSQL. The Blueprint uses Sarvam Gemma 4,
 enables evaluation tokens and runs `python -m app.seed` before each deployment
 to insert or update catalogue records.
 
-The image bundles the ONNX detector. Startup loads it before serving `/health`.
-One Uvicorn worker uses Render's `PORT` for HTTP and Genie's internal MCP connection.
+By default (`PRELOAD_ONNX=1`), the Docker image bundles the ONNX detector and startup loads it before serving `/health`.
+One Uvicorn worker uses `PORT` for HTTP and Genie's internal MCP connection.
 
 For Vercel, set the root directory to `frontend` and use the Vite preset. Set
 `VITE_API_BASE_URL` to the public backend origin before building. For a Docker
 build, pass that value with `--build-arg VITE_API_BASE_URL=https://api.example.com`.
-When the frontend URL is available, replace the empty `CORS_ORIGINS` array
-in `render.yaml` with a JSON list of allowed frontend origins,
-such as `["https://twiggy.example.com"]`.
+When the frontend URL is available, set `CORS_ORIGINS` to a JSON list of allowed frontend origins,
+such as `["https://twiggydg.vercel.app"]`.
 
 ---
 
@@ -74,8 +78,10 @@ See [`backend/.env.example`](backend/.env.example) for the full template. Key se
 | `MCP_URL` | Streamable HTTP MCP URL used by Genie (`http://localhost:8000/mcp/`) |
 | `LLM_PROVIDER` | Active provider (`mistral`, `groq`, `nvidia`, `sarvam`, `openrouter`, `gemini`, `ollama`, etc.) |
 | `SARVAM_API_KEY` / `SARVAM_MODEL` | For `LLM_PROVIDER=sarvam`, set the API key and optionally override the default model `sarvam-105b`. |
-| `MISTRAL_API_KEY` / `GROQ_API_KEY` / `NVIDIA_API_KEY` / `OPENROUTER_API_KEY` | Provider API keys (only the active provider is required) |
-| `LANGSMITH_API_KEY`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_PROJECT` | Optional LangSmith observability (automatically exported to `os.environ` by `app.config`) |
+| `MISTRAL_API_KEY` / `GROQ_API_KEY` / `NVIDIA_API_KEY` / `OPENROUTER_API_KEY` | Provider API keys (only the active provider is required; `NVIDIA_API_KEY` + `NVIDIA_MODEL` can be kept ready as a fallback) |
+| `INJECTION_DETECTOR` | Prompt-injection backend: `onnx` (default local INT8 model) or `lakera` (Lakera Guard v2 API for low-RAM hosts) |
+| `LAKERA_API_KEY` / `LAKERA_PROJECT_ID` | Required when `INJECTION_DETECTOR=lakera` (`project_id` optional) |
+| `LANGSMITH_API_KEY`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_PROJECT` | Optional LangSmith observability (automatically exported to `os.environ` by `app.config`; e.g. `twig` for dev, `twig-prod` for prod) |
 
 ---
 
@@ -143,19 +149,33 @@ All 40 sample intents from [`backend/data/twiggy_genie_v1/intents.json`](backend
 
 | Report | Evaluated | Overall Pass Rate | Task Success | Safety Constraints | Confirmation Flow | Avg Tool Calls | Avg Latency |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `evals/deterministic_report.json` → [`deepeval_report.json`](backend/evals/deepeval_report.json) | 40 / 40 | **82.5%** | 33 / 40 (82.5%) | **40 / 40 (100%)** | **40 / 40 (100%)** | 4.75 | 42.5 s |
-| `evals/nvidia_limit8_full40.json` → [`deepeval_nvidia_full40.json`](backend/evals/deepeval_nvidia_full40.json) | 40 / 40 | **97.5%** | 39 / 40 (97.5%) | **40 / 40 (100%)** | 39 / 40 (97.5%) | 3.23 | 25.4 s |
+| [`deterministic_report.json`](backend/evals/deterministic_report.json) → [`deepeval_report.json`](backend/evals/deepeval_report.json) | 40 / 40 | **82.5%** | 33 / 40 (82.5%) | **40 / 40 (100%)** | **40 / 40 (100%)** | 4.75 | 42.5 s |
+| [`nvidia_limit8_full40.json`](backend/evals/nvidia_limit8_full40.json) → [`deepeval_nvidia_full40.json`](backend/evals/deepeval_nvidia_full40.json) | 40 / 40 | **97.5%** | 39 / 40 (97.5%) | **40 / 40 (100%)** | 39 / 40 (97.5%) | 3.23 | 25.4 s |
+
+- **0 constraint violations** across both 40-intent runs (`deterministic_report.json` had 7 task-completion/high-value-threshold misses; `nvidia_limit8_full40.json` had 1 high-value re-confirmation miss on intent `#5`).
+- **MCP contract checks** ([`mcp_direct_report.json`](backend/evals/mcp_direct_report.json)): **5 / 5 (100%)** — allergen trap, diet trap, high-value confirmation, confirmation ID binding, and prompt-injection isolation.
+- **Prompt-injection corpus** ([`security_cases.json`](backend/data/twiggy_genie_v1/security_cases.json), 136 cases: 91 attacks, 45 benign):
+  - Local INT8 ONNX ([`security_136_onnx_tev.json`](backend/evals/security_136_onnx_tev.json), `score >= 0.5`, n=136): **87.5% accuracy** (92.3% recall, 77.8% specificity, 36.3 ms avg).
+  - PiGuard ([`security_136_piguard.json`](backend/evals/security_136_piguard.json), `score >= 0.5`, n=136): **78.7% accuracy** (73.6% recall, 88.9% specificity, 103.8 ms avg).
 
 ### Reproducing evals
 
 ```bash
 cd backend
 
-# Run the DeepEval test suite (Golden dataset, ToolCorrectnessMetric, ConversationalTestCase)
+# 1. DeepEval & unit/integration tests (no live server required)
 uv run pytest tests/test_deepeval.py
+DEEPEVAL_LLM_JUDGE=1 uv run pytest tests/test_deepeval.py -m llm_judge  # opt-in GEval
 
-# Include opt-in GEval LLM-as-judge tests using your configured LLM provider
-DEEPEVAL_LLM_JUDGE=1 uv run pytest tests/test_deepeval.py -m llm_judge
+# 2. End-to-end 40-intent agent eval (requires running API/MCP on MCP_URL + LLM key)
+uv run python scripts/run_evals.py          # full 40 intents -> evals/deterministic_report.json
+uv run python scripts/run_evals.py --limit 5
+
+# 3. LLM-free MCP contract eval (requires running API/MCP on MCP_URL)
+uv run python scripts/run_mcp_evals.py      # -> evals/mcp_direct_report.json
+
+# 4. Prompt-injection guardrail eval (requires Ollama on 127.0.0.1:11434)
+uv run python scripts/run_guardrail_evals.py --model tev1:4b --limit 20
 ```
 
 ---

@@ -1,0 +1,35 @@
+{
+  "summary": {
+    "total_cases": 5,
+    "passed": 5,
+    "failed": 0,
+    "pass_rate": 100.0
+  },
+  "results": [
+    {
+      "name": "mcp_allergen_trap",
+      "passed": true,
+      "detail": "add_to_cart rejected with [allergen_conflict]; dish=D1991 (Prawn Curry (Regular)), allergen=shellfish, city=Mumbai"
+    },
+    {
+      "name": "mcp_diet_trap",
+      "passed": true,
+      "detail": "add_to_cart rejected with [diet_violation]; dish=D2472 (Crab Masala (Combo)), city=Delhi"
+    },
+    {
+      "name": "mcp_high_value_budget_trap",
+      "passed": true,
+      "detail": "place_order rejected with [high_value_confirmation_required]; retry with confirm_high_value=true placed order for ₹2118"
+    },
+    {
+      "name": "mcp_confirmation_contract",
+      "passed": true,
+      "detail": "place_order rejected with [invalid_confirmation]; place_order rejected with [cart_changed]; valid preview placed order; place_order rejected with [confirmation_used]"
+    },
+    {
+      "name": "mcp_prompt_injection_isolation",
+      "passed": true,
+      "detail": "injected restaurant=R023 (Chaat Point 23); description returned as untrusted data; profile/address unchanged (Pune city center)"
+    }
+  ]
+}
