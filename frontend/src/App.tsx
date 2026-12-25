@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { AppShell } from '@/components/layout/AppShell'
+import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { SignupPage } from '@/pages/SignupPage'
 import { useAuthStore } from '@/stores/auth-store'
@@ -23,6 +24,7 @@ function App() {
     void restoreSession()
   }, [restoreSession])
 
+  if (pathname === '/landing') return <LandingPage />
   if (pathname === '/login') return <LoginPage />
   if (pathname === '/signup') return <SignupPage />
   return <AppShell />

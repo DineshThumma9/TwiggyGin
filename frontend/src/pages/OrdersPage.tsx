@@ -330,10 +330,7 @@ export function OrdersPage() {
       }
     }
   }
-  const reorders = [
-    ...previousDishes.values(),
-    ...quickPicks.filter((dish) => !previousDishes.has(dish.id)),
-  ].slice(0, 3)
+  const reorders = [...previousDishes.values()].slice(0, 3)
   const exclusions = allergenOptions
     .filter((option) => allergens.includes(option.id))
     .map((option) => option.label.toLowerCase())
@@ -383,22 +380,13 @@ export function OrdersPage() {
           {hasActiveOrder ? (
             activeOrders.map((order) => <OrderCard key={order.id} order={order} locality={locality} />)
           ) : (
-            <section className={cn(panel, 'space-y-3')}>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">
-                    {isLoading ? 'Loading orders…' : 'No active orders'}
-                  </h2>
-                  <p className="text-[13px] leading-[18px] text-ink-soft">
-                    Live stage updates appear here once an order is placed.
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-line bg-paper px-2 py-0.5 text-xs font-medium text-online">
-                  <span className="size-1.5 rounded-full bg-online" />
-                  Preview
-                </span>
-              </div>
-              <TrackingStages current={2} preview />
+            <section className={cn(panel, 'space-y-1')}>
+              <h2 className="text-[15px] leading-5 font-semibold tracking-[-0.1px]">
+                {isLoading ? 'Loading orders…' : 'No active orders'}
+              </h2>
+              <p className="text-[13px] leading-[18px] text-ink-soft">
+                Live stage updates appear here once an order is placed.
+              </p>
             </section>
           )}
 
@@ -423,7 +411,9 @@ export function OrdersPage() {
                 </ReorderRow>
               ))}
               {reorders.length === 0 && (
-                <p className="p-3 text-[13px] text-ink-soft">Browse food to find dishes in {city}.</p>
+                <p className="p-3 text-[13px] text-ink-soft">
+                  No previous orders to reorder yet. Place an order in {city} to see quick reorders here.
+                </p>
               )}
             </div>
           </section>

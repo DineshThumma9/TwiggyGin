@@ -49,13 +49,13 @@ export const dietOptions: { id: DietType; label: string; hint: string }[] = [
   { id: 'nonveg', label: 'Non-veg', hint: 'Everything' },
 ]
 
-const demoProfile = {
-  name: 'Aarav',
-  email: 'aarav@example.com',
+const guestProfile = {
+  name: 'Guest',
+  email: '',
   city: 'Bengaluru',
-  locality: 'Indiranagar',
+  locality: 'City centre',
   diet: 'veg' as DietType,
-  allergens: ['peanut'] as Allergen[],
+  allergens: [] as Allergen[],
   defaultBudget: 300,
 }
 
@@ -90,7 +90,7 @@ function profileFieldsFromUser(user: User) {
 export const useProfileStore = create<ProfileState>()(
   persist(
     (set, get) => ({
-      ...demoProfile,
+      ...guestProfile,
       isSaving: false,
       isAuthenticated: Boolean(getStoredToken()),
       setDiet: (diet) => set({ diet }),
@@ -144,7 +144,7 @@ export const useProfileStore = create<ProfileState>()(
         }
       },
       syncFromUser: (user) => set(profileFieldsFromUser(user)),
-      clearAccount: () => set({ ...demoProfile, isSaving: false, isAuthenticated: false }),
+      clearAccount: () => set({ ...guestProfile, isSaving: false, isAuthenticated: false }),
     }),
     {
       name: 'twiggy-genie-profile',
