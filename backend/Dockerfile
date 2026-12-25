@@ -8,9 +8,12 @@ RUN uv sync --no-cache \
     --frozen --no-dev --no-install-project --no-install-package deepeval
 
 # Keep the model layer cached when unrelated application code changes.
+ARG PRELOAD_ONNX=1
 ENV HF_HOME=/app/huggingface
 COPY src/app/agent/security.py ./src/app/agent/security.py
-RUN .venv/bin/python -c "import runpy; runpy.run_path('src/app/agent/security.py')['get_injection_detector']()"
+RUN if [ "$PRELOAD_ONNX" = "1" ]; then \
+      .venv/bin/python -c "import runpy; runpy.run_path('src/app/agent/security.py')['get_injection_detector']()"; \
+    fi
 
 COPY README.md ./
 COPY src ./src

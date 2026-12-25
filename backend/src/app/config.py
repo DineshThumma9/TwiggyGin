@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     llm_input_cost_per_million: float = 0.0
     llm_output_cost_per_million: float = 0.0
 
+    # Prompt-injection detector: "onnx" (local model) or "lakera" (Lakera Guard API).
+    injection_detector: str = "onnx"
+    lakera_api_key: str | None = None
+    lakera_project_id: str | None = None
+    lakera_timeout: float = 10.0
+
     nvidia_api_key: str | None = None
     nvidia_model: str = ""
     sarvam_api_key: str | None = None

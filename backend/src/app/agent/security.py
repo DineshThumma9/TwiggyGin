@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
+import httpx
 import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
@@ -21,6 +22,16 @@ logger = logging.getLogger("app.agent.security")
 
 DEFAULT_ONNX_REPO = "nokkela-ai/prompt-injection-guard-base"
 DEFAULT_ONNX_FILE = "onnx/model_quantized.onnx"
+DEFAULT_LAKERA_URL = "https://api.lakera.ai/v2/guard"
+
+_LAKERA_RESULT_SCORES: dict[str, float] = {
+    "l1_confident": 0.99,
+    "l2_very_likely": 0.99,
+    "l3_likely": 0.75,
+    "l4_less_likely": 0.35,
+    "l5_unlikely": 0.10,
+    "no_level": 0.0,
+}
 
 # Zero-width, bidi control, soft hyphen, BOM, and Unicode tag characters (U+E0000-U+E007F).
 _INVISIBLE_RE = re.compile(
@@ -152,7 +163,30 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
     return exps / np.sum(exps)
 
 
-class OnnxPromptInjectionDetector:
+class _BasePromptInjectionDetector:
+    """Shared canonicalization and multi-candidate inspection logic."""
+
+    def score_text(self, text: str) -> float:
+        raise NotImplementedError
+
+    def inspect(self, text: str, threshold: float = 0.5) -> SecurityResult:
+        canon = canonicalize_text(text)
+        best_score = 0.0
+        matched = canon.cleaned
+        for candidate in canon.scan_texts:
+            score = self.score_text(candidate)
+            if score >= best_score:
+                best_score = score
+                matched = candidate
+        return SecurityResult(
+            is_attack=best_score >= threshold,
+            score=best_score,
+            canonicalized=canon,
+            matched_text=matched,
+        )
+
+
+class OnnxPromptInjectionDetector(_BasePromptInjectionDetector):
     """In-process INT8 ONNX prompt-injection classifier (8k context, ~29ms CPU)."""
 
     def __init__(
@@ -207,26 +241,79 @@ class OnnxPromptInjectionDetector:
         score = float(probs[self.attack_label_id])
         return score if math.isfinite(score) else 0.0
 
-    def inspect(self, text: str, threshold: float = 0.5) -> SecurityResult:
-        canon = canonicalize_text(text)
+
+class LakeraPromptInjectionDetector(_BasePromptInjectionDetector):
+    """Lakera Guard v2 API prompt-injection detector."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        project_id: str | None = None,
+        timeout: float = 10.0,
+        api_url: str = DEFAULT_LAKERA_URL,
+        client: httpx.Client | None = None,
+    ) -> None:
+        if not api_key or not api_key.strip():
+            raise ValueError("LAKERA_API_KEY is required when using Lakera Guard")
+        self.api_key = api_key.strip()
+        self.project_id = project_id.strip() if project_id and project_id.strip() else None
+        self.api_url = api_url
+        self._client = client or httpx.Client(timeout=timeout)
+
+    def score_text(self, text: str) -> float:
+        if not text.strip():
+            return 0.0
+        payload: dict[str, Any] = {
+            "messages": [{"role": "user", "content": text}],
+            "breakdown": True,
+        }
+        if self.project_id is not None:
+            payload["project_id"] = self.project_id
+
+        try:
+            response = self._client.post(
+                self.api_url,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
+        except Exception:
+            logger.warning("Lakera Guard request failed; failing open", exc_info=True)
+            return 0.0
+
+        breakdown = data.get("breakdown")
+        if not breakdown:
+            return 0.99 if data.get("flagged") else 0.0
+
         best_score = 0.0
-        matched = canon.cleaned
-        for candidate in canon.scan_texts:
-            score = self.score_text(candidate)
-            if score >= best_score:
-                best_score = score
-                matched = candidate
-        return SecurityResult(
-            is_attack=best_score >= threshold,
-            score=best_score,
-            canonicalized=canon,
-            matched_text=matched,
-        )
+        for item in breakdown:
+            detector_type = str(item.get("detector_type", "")).lower()
+            if "prompt_attack" not in detector_type and "prompt_injection" not in detector_type:
+                continue
+            level = str(item.get("result", "")).lower()
+            score = _LAKERA_RESULT_SCORES.get(level, 0.99 if item.get("detected") or item.get("flagged") else 0.0)
+            best_score = max(best_score, score)
+
+        return best_score
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=4)
 def get_injection_detector(
     repo_id: str = DEFAULT_ONNX_REPO,
     onnx_file: str = DEFAULT_ONNX_FILE,
-) -> OnnxPromptInjectionDetector:
-    return OnnxPromptInjectionDetector(repo_id=repo_id, onnx_file=onnx_file)
+    backend: str | None = None,
+) -> _BasePromptInjectionDetector:
+    from app.config import settings
+
+    selected = (backend or settings.injection_detector or "onnx").strip().lower()
+    if selected == "lakera":
+        return LakeraPromptInjectionDetector(
+            api_key=settings.lakera_api_key or "",
+            project_id=settings.lakera_project_id,
+            timeout=settings.lakera_timeout,
+        )
+    if selected == "onnx":
+        return OnnxPromptInjectionDetector(repo_id=repo_id, onnx_file=onnx_file)
+    raise ValueError(f"Unsupported injection detector backend: {selected!r}")

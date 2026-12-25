@@ -8,12 +8,14 @@ from app.agent.middleware import (
     PromptInjectionGuardMiddleware,
 )
 from app.agent.security import (
+    LakeraPromptInjectionDetector,
     OnnxPromptInjectionDetector,
     canonicalize_text,
     get_injection_detector,
 )
 
 __all__ = [
+    "LakeraPromptInjectionDetector",
     "NormalizeToolMessagesMiddleware",
     "OnnxPromptInjectionDetector",
     "PromptInjectionGuardMiddleware",
