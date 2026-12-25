@@ -29,30 +29,24 @@ def _ollama_headers() -> dict[str, str]:
     return {}
 
 
-def _nvidia_model(model_name: str) -> ChatNVIDIA:
-    model = ChatNVIDIA(
+def _nvidia_model(model_name: str) -> ChatOpenAI:
+    # Use OpenAI-compatible client directly to skip ChatNVIDIA's sync /v1/models probe
+    # and pin IPv4 on NVIDIA connections to avoid IPv6 TLS handshake timeouts.
+    return ChatOpenAI(
         model=model_name,
+        base_url="https://integrate.api.nvidia.com/v1",
         api_key=settings.nvidia_api_key,
-        max_completion_tokens=settings.llm_max_tokens,
+        max_tokens=settings.llm_max_tokens,
         timeout=settings.llm_timeout,
+        http_client=httpx.Client(
+            transport=httpx.HTTPTransport(local_address="0.0.0.0"),
+            timeout=settings.llm_timeout,
+        ),
+        http_async_client=httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            timeout=settings.llm_timeout,
+        ),
     )
-    # Pin IPv4 on NVIDIA's aiohttp connector only (without mutating global socket.getaddrinfo).
-    client = model._async_client
-
-    def _ipv4_session(self):
-        connector = aiohttp.TCPConnector(
-            ssl=self._build_ssl_context(),
-            family=socket.AF_INET,
-        )
-        timeout = aiohttp.ClientTimeout(
-            connect=self.timeout,
-            sock_connect=self.timeout,
-            sock_read=self.timeout,
-        )
-        return aiohttp.ClientSession(connector=connector, timeout=timeout)
-
-    client.get_async_session_fn = types.MethodType(_ipv4_session, client)
-    return model
 
 
 models =   {

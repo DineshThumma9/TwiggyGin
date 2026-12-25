@@ -443,7 +443,13 @@ async def stream_agent_events(
                 chunk, metadata = data
                 if not isinstance(chunk, AIMessageChunk):
                     continue
-                node = metadata.get("langgraph_node") if isinstance(metadata, dict) else None
+                if isinstance(metadata, dict):
+                    tags = metadata.get("tags")
+                    if tags and "internal_classifier" in tags:
+                        continue
+                    node = metadata.get("langgraph_node")
+                else:
+                    node = None
                 if node is not None and node != "model":
                     continue
                 saw_chunk_in_turn = True

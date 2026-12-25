@@ -82,7 +82,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   return (
     <aside
       className={cn(
-        'relative flex h-full shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-200 ease-out',
+        'relative flex h-full shrink-0 flex-col bg-sidebar transition-[width] duration-200 ease-out',
         mobile ? 'w-[264px]' : isCollapsed ? 'w-[68px]' : 'w-[224px]',
       )}
     >
@@ -232,7 +232,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         </div>
       </nav>
 
-      <div className="shrink-0 border-t border-line p-3">
+      <div className="shrink-0 p-3">
         <div className={cn('mb-3 flex items-center', isCollapsed ? 'justify-center' : 'justify-between px-2')}>
           {!isCollapsed && <span className="text-xs font-medium text-ink-soft">Theme</span>}
           <ThemeToggle className="size-9 bg-transparent" />

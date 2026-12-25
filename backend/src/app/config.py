@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     mcp_url: str = "http://localhost:8000/mcp/"
     llm_provider: str = "openrouter"
     llm_model: str = ""
+    summary_provider: str | None = None
     summary_model: str | None = None
     llm_max_tokens: int = 2048
     llm_timeout: float = 60.0

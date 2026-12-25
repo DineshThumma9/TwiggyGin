@@ -37,7 +37,7 @@ export function AppShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-line bg-sidebar px-4 py-3 lg:hidden">
+        <div className="flex items-center gap-3 bg-sidebar px-4 py-3 lg:hidden">
           <button type="button" onClick={() => setMobileNavOpen(true)} className="flex size-10 items-center justify-center rounded-lg text-ink hover:bg-mist" aria-label="Open navigation"><Menu size={20} /></button>
           <span className="font-display text-lg font-semibold text-ink">twiggy</span>
         </div>

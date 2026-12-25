@@ -74,7 +74,7 @@ export function ProfilePage() {
 
   return (
     <div className="h-full overflow-y-auto text-[13px] leading-[18px] text-ink app-scrollbar">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <div>
           <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.35px]">
             Profile &amp; Guardrails

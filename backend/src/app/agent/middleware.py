@@ -395,15 +395,20 @@ _DEFAULT_SUMMARY_MODELS: dict[str, str] = {
 
 
 def _get_middleware(user: User | None = None) -> list[Any]:
-    summary_model = settings.summary_model or _DEFAULT_SUMMARY_MODELS.get(
-        settings.llm_provider.lower()
+    summary_provider = (settings.summary_provider or settings.llm_provider).lower()
+    summary_model = settings.summary_model or _DEFAULT_SUMMARY_MODELS.get(summary_provider)
+    summary_llm = _get_model(summary_model, summary_provider)
+    classifier_llm = (
+        summary_llm.bind(extra_body={"chat_template_kwargs": {"enable_thinking": False}})
+        if summary_provider == "nvidia" and hasattr(summary_llm, "bind")
+        else summary_llm
     )
     return [
         SummarizationMiddleware(
             trigger=("messages", 50),
             keep=("messages", 30),
             summary_prompt=_summary_prompt,
-            model=_get_model(summary_model),
+            model=summary_llm,
         ),
         _CheckoutModelCallLimitMiddleware(
             thread_limit=40,
@@ -415,7 +420,7 @@ def _get_middleware(user: User | None = None) -> list[Any]:
             run_limit=TOOL_RUN_LIMIT,
             exit_behavior="end",
         ),
-        CheckoutMiddleware(user),
+        CheckoutMiddleware(user, classifier_model=classifier_llm),
         SafeToolBatchMiddleware(),
         HumanInTheLoopMiddleware(
             interrupt_on={

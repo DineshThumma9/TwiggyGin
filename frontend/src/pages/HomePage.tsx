@@ -123,7 +123,7 @@ export function HomePage({ searchMode = false }: { searchMode?: boolean }) {
 
   return (
     <div className="h-full overflow-y-auto text-[13px] leading-[18px] app-scrollbar">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
         {searchMode ? (
           <button type="button" onClick={() => setActivePage('home')} className={control} aria-label="Back to home">
             <ArrowLeft size={16} />

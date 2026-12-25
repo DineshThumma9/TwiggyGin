@@ -71,7 +71,7 @@ export function GeniePage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden lg:flex-row">
       <section className={cn('flex min-h-0 min-w-0 flex-col', panelOpen ? 'lg:flex-1' : 'flex-1')}>
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6">
+        <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-mist text-online">
               <Bot size={16} aria-hidden="true" />
