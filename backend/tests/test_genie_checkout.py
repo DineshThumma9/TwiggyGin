@@ -48,9 +48,12 @@ async def test_checkout_requires_preview_and_explicit_confirmation(
         responses=[
             AIMessage(content="What kind of food would you like?"),
             call("add_to_cart", dish_id=paneer.id, quantity=1),
+            AIMessage(content="Added Spicy Paneer."),
             AIMessage(content="There's no pending preview yet."),
             call("add_to_cart", dish_id=paneer.id, replace_dish_id=paneer.id, quantity=2),
+            AIMessage(content="Updated quantity to 2."),
             call("add_to_cart", dish_id=mild.id, replace_dish_id=paneer.id, quantity=2),
+            AIMessage(content="Swapped to Mild Bowl."),
             AIMessage(content="No pending preview in this chat."),
         ]
     )
@@ -131,6 +134,7 @@ async def test_parallel_add_and_preview_model_response_is_serialized(
                     {"id": "call-preview", "name": "preview_order", "args": {}},
                 ],
             ),
+            AIMessage(content="Added Paneer Bowl."),
         ]
     )
     saver = InMemorySaver()
@@ -370,3 +374,61 @@ async def test_isolated_confirmation_classifier_handles_natural_replies_and_fail
             noop_handler,
         )
         assert out.result[0].content == "from-main-llm"
+
+
+async def test_single_turn_multi_dish_adds_all_before_auto_preview(
+    monkeypatch, db_factory, session
+):
+    user = make_user(default_budget=2000, diet=DietType.VEG)
+    restaurant = make_restaurant()
+    dish1 = make_dish(restaurant.id, name="Lemon Rice", price=228)
+    dish2 = make_dish(restaurant.id, name="Rava Upma", price=228)
+    await persist(session, user, restaurant, dish1, dish2)
+    server = import_module("app.mcp.mcp")
+    token = create_access_token(user.id)
+    monkeypatch.setattr(server, "async_session_factory", db_factory)
+    monkeypatch.setattr(
+        server, "get_http_headers", lambda **kwargs: {"authorization": f"Bearer {token}"}
+    )
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "a1", "name": "add_to_cart", "args": {"dish_id": dish1.id, "quantity": 1}},
+                    {"id": "a2", "name": "add_to_cart", "args": {"dish_id": dish2.id, "quantity": 1}},
+                ],
+            ),
+            AIMessage(content="Added both dishes."),
+        ]
+    )
+    saver = InMemorySaver()
+    monkeypatch.setattr(middleware, "_get_model", lambda *_: model)
+
+    @asynccontextmanager
+    async def compiled(*args, **kwargs):
+        async with Client(mcp) as client:
+            tools = [await as_langchain_tool(tool, client) for tool in await client.list_tools()]
+            yield create_agent(
+                model, tools, middleware=middleware._get_middleware(user), checkpointer=saver
+            )
+
+    monkeypatch.setattr(genie, "compiled_agent", compiled)
+
+    events = [
+        event
+        async for event in genie.stream_agent_events(
+            token=token,
+            user=user,
+            scoped_thread_id=f"{user.id}:multi",
+            public_thread_id="multi",
+            message="Order 1 Lemon Rice and 1 Rava Upma",
+        )
+    ]
+    previews = [data["preview"] for name, data in events if name == "preview"]
+    text = "".join(data["text"] for name, data in events if name == "token")
+    assert len(previews) == 1
+    assert len(previews[0]["items"]) == 2
+    assert "Lemon Rice" in text and "Rava Upma" in text and "₹456" in text
+    cart = await get_cart(session, user)
+    assert cart.item_count == 2

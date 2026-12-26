@@ -400,6 +400,8 @@ async def stream_agent_events(
                             if not saw_chunk_in_turn and not msg.tool_calls:
                                 text = _extract_text(msg.content)
                                 if text and not _LIMIT_MESSAGE_RE.search(text):
+                                    if visible_reply_parts and not "".join(visible_reply_parts).endswith("\n"):
+                                        text = f"\n\n{text}"
                                     visible_reply_parts.append(text)
                                     yield ("token", {"text": text})
                             if saw_chunk_in_turn or extract_usage(msg):

@@ -128,13 +128,43 @@ async def _aclassify_reply(user_text: str, model: BaseChatModel | None) -> str:
         return "OTHER"
 
 
+def _needs_auto_preview(messages: list[Any]) -> bool:
+    """True when the current turn changed the cart (non-empty) without a preview yet."""
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage):
+            return False
+        if not isinstance(msg, ToolMessage):
+            continue
+        if msg.status != "success":
+            continue
+        if msg.name == "preview_order":
+            return False
+        if msg.name == "add_to_cart":
+            cart = (msg.artifact or {}).get("structured_content")
+            if isinstance(cart, dict) and cart.get("items") == []:
+                return False
+            return True
+    return False
+
+
+def _ensure_preview_on_reply(response: ModelResponse, messages: list[Any]) -> ModelResponse:
+    """Auto-preview before ending a turn if add_to_cart changed the cart."""
+    result = getattr(response, "result", None) or []
+    if result and isinstance(result[0], AIMessage) and not result[0].tool_calls:
+        if _needs_auto_preview(messages):
+            return _call("preview_order", {})
+    return response
+
+
 def _checkout_result(message: ToolMessage) -> ModelResponse | None:
-    """Preview committed cart changes before returning control to the model."""
+    """Handle checkout tool results while allowing multi-dish add_to_cart turns to finish."""
     if message.name == "add_to_cart" and message.status == "success":
         cart = (message.artifact or {}).get("structured_content")
         if isinstance(cart, dict) and cart.get("items") == []:
             return _reply("Your cart is now empty.")
-        return _call("preview_order", {})
+        # Let the model continue adding any remaining dishes; wrap_model_call
+        # will auto-call preview_order once it finishes the turn.
+        return None
     if message.name not in {"preview_order", "place_order"}:
         return None
     if message.status == "error":
@@ -240,6 +270,7 @@ class CheckoutMiddleware(AgentMiddleware):
         self.user = user
         self._classifier_model = classifier_model
         self._authorized_calls: dict[str, dict[str, Any]] = {}
+        self._cart_lock = asyncio.Lock()
 
     def _record_authorized(self, response: ModelResponse | None) -> ModelResponse | None:
         if response and response.result and response.result[0].tool_calls:
@@ -262,7 +293,7 @@ class CheckoutMiddleware(AgentMiddleware):
             if classified:
                 return classified
         tools = [tool for tool in request.tools if getattr(tool, "name", None) != "place_order"]
-        return handler(request.override(tools=tools))
+        return _ensure_preview_on_reply(handler(request.override(tools=tools)), messages)
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
@@ -280,7 +311,7 @@ class CheckoutMiddleware(AgentMiddleware):
         # The model handles all natural language and can request a preview.
         # Only this middleware can authorize place_order.
         tools = [tool for tool in request.tools if getattr(tool, "name", None) != "place_order"]
-        return await handler(request.override(tools=tools))
+        return _ensure_preview_on_reply(await handler(request.override(tools=tools)), messages)
 
     def wrap_tool_call(self, request: Any, handler: Callable) -> Any:
         call = request.tool_call
@@ -294,4 +325,9 @@ class CheckoutMiddleware(AgentMiddleware):
         denied = _authorize_place_order(call, request.state["messages"], self._authorized_calls)
         if denied is not None:
             return denied
+        # Serialize batched plain add_to_cart calls so multi-dish orders finish
+        # in one LLM round-trip without racing on Postgres or SQLite.
+        if call.get("name") == "add_to_cart":
+            async with self._cart_lock:
+                return await handler(request)
         return await handler(request)

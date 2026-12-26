@@ -38,7 +38,7 @@ from app.models import User
 logger = logging.getLogger("app.agent.middleware")
 
 MODEL_RUN_LIMIT = 8
-TOOL_RUN_LIMIT = 8
+TOOL_RUN_LIMIT = 30
 UNTRUSTED_TOOL_NAMES = frozenset({"search_restaurants", "get_menu"})
 # Only idempotent/read-only tools are auto-retried on transport failures.
 # Mutating tools (add_to_cart, place_order, cancel_order) are not retried because
@@ -262,12 +262,22 @@ class PromptInjectionGuardMiddleware(AgentMiddleware):
         return await handler(request.override(messages=messages))
 
 
-def _limit_tool_batch(messages: list[BaseMessage]) -> list[BaseMessage]:
-    """Allow parallel execution only for safe read-only batches.
+def _is_plain_add_batch(calls: list[dict[str, Any]]) -> bool:
+    """True when every call is a plain add_to_cart (no replace_cart or dish swap/edit)."""
+    return all(
+        call.get("name") == "add_to_cart"
+        and not (call.get("args") or {}).get("replace_cart")
+        and (call.get("args") or {}).get("replace_dish_id") is None
+        for call in calls
+    )
 
-    If a model response contains any non-safe tool alongside others, keep one
-    call only. Cart mutations take priority so e.g. `add_to_cart` + `preview_order`
-    executes the add, and CheckoutMiddleware's auto-preview runs after it commits.
+
+def _limit_tool_batch(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Allow parallel execution only for safe read-only batches or plain add_to_cart batches.
+
+    Plain add_to_cart batches are serialized per turn by CheckoutMiddleware's lock so
+    multi-dish orders finish in a single LLM round-trip without dropping items or racing.
+    Mixed/destructive batches keep one call only.
     """
     updated = list(messages)
     for idx, msg in enumerate(updated):
@@ -275,7 +285,7 @@ def _limit_tool_batch(messages: list[BaseMessage]) -> list[BaseMessage]:
             continue
         calls = list(msg.tool_calls)
         names = [str(call.get("name", "")) for call in calls]
-        if all(name in SAFE_PARALLEL_TOOL_NAMES for name in names):
+        if all(name in SAFE_PARALLEL_TOOL_NAMES for name in names) or _is_plain_add_batch(calls):
             continue
         mutation = next(
             (call for call in calls if call.get("name") in CART_MUTATION_TOOL_NAMES),
@@ -369,9 +379,7 @@ class _CheckoutModelCallLimitMiddleware(ModelCallLimitMiddleware):
         messages = state.get("messages", [])
         if messages and isinstance(messages[-1], ToolMessage):
             latest = messages[-1]
-            if latest.name in {"preview_order", "place_order"} or (
-                latest.name == "add_to_cart" and latest.status == "success"
-            ):
+            if latest.name in {"preview_order", "place_order"} or latest.name == "add_to_cart":
                 return None
         if (
             len(messages) >= 2

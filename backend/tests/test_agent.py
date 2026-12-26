@@ -477,6 +477,25 @@ def test_limit_tool_batch_keeps_safe_reads_parallel_and_serializes_mutations():
         "add_to_cart"
     ]
 
+    plain_adds = AIMessage(
+        content="",
+        tool_calls=[
+            {"id": "a1", "name": "add_to_cart", "args": {"dish_id": "D1", "quantity": 1}},
+            {"id": "a2", "name": "add_to_cart", "args": {"dish_id": "D2", "quantity": 1}},
+            {"id": "a3", "name": "add_to_cart", "args": {"dish_id": "D3", "quantity": 1}},
+        ],
+    )
+    assert [tc["id"] for tc in _limit_tool_batch([plain_adds])[0].tool_calls] == ["a1", "a2", "a3"]
+
+    mixed_replace_add = AIMessage(
+        content="",
+        tool_calls=[
+            {"id": "r1", "name": "add_to_cart", "args": {"dish_id": "D1", "replace_cart": True}},
+            {"id": "a2", "name": "add_to_cart", "args": {"dish_id": "D2", "quantity": 1}},
+        ],
+    )
+    assert [tc["id"] for tc in _limit_tool_batch([mixed_replace_add])[0].tool_calls] == ["r1"]
+
 
 async def test_safe_tool_batch_middleware_rewrites_model_response():
     from langchain.agents.middleware import ModelResponse
@@ -522,7 +541,7 @@ def test_checkout_and_cancel_order_use_separate_confirmation_flows(monkeypatch):
     assert model_limit.run_limit == 8
     assert model_limit.thread_limit == 100
     assert model_limit.exit_behavior == "end"
-    assert tool_limit.run_limit == 8
+    assert tool_limit.run_limit == 30
     assert tool_limit.thread_limit == 100
     assert tool_limit.exit_behavior == "end"
 
