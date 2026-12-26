@@ -363,24 +363,31 @@ _shared_prompt_injection_guard = PromptInjectionGuardMiddleware()
 
 
 class _CheckoutModelCallLimitMiddleware(ModelCallLimitMiddleware):
-    """Allow CheckoutMiddleware's zero-LLM cart preview/reply transitions past the cap."""
+    """Allow CheckoutMiddleware's zero-LLM cart preview/checkout transitions past the cap."""
 
     def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
         messages = state.get("messages", [])
         if messages and isinstance(messages[-1], ToolMessage):
             latest = messages[-1]
-            if latest.name == "preview_order" or (
+            if latest.name in {"preview_order", "place_order"} or (
                 latest.name == "add_to_cart" and latest.status == "success"
             ):
                 return None
+        if (
+            len(messages) >= 2
+            and isinstance(messages[-1], HumanMessage)
+            and isinstance(messages[-2], AIMessage)
+            and messages[-2].response_metadata.get("checkout")
+        ):
+            return None
         return super().before_model(state, runtime)
 
 
 class _CheckoutToolCallLimitMiddleware(ToolCallLimitMiddleware):
-    """Keep preview_order outside the 8-call cap so add_to_cart can always auto-preview."""
+    """Keep preview_order and place_order outside the call cap so checkout can always finish."""
 
     def _matches_tool_filter(self, tool_call: Any) -> bool:
-        if tool_call.get("name") == "preview_order":
+        if tool_call.get("name") in {"preview_order", "place_order"}:
             return False
         return super()._matches_tool_filter(tool_call)
 
@@ -468,12 +475,12 @@ def _get_middleware(
             model=summary_llm,
         ),
         _CheckoutModelCallLimitMiddleware(
-            thread_limit=40,
+            thread_limit=100,
             run_limit=MODEL_RUN_LIMIT,
             exit_behavior="end",
         ),
         _CheckoutToolCallLimitMiddleware(
-            thread_limit=50,
+            thread_limit=100,
             run_limit=TOOL_RUN_LIMIT,
             exit_behavior="end",
         ),

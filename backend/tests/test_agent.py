@@ -520,10 +520,10 @@ def test_checkout_and_cancel_order_use_separate_confirmation_flows(monkeypatch):
         mw for mw in middlewares if isinstance(mw, middleware_module.ToolCallLimitMiddleware)
     )
     assert model_limit.run_limit == 8
-    assert model_limit.thread_limit == 40
+    assert model_limit.thread_limit == 100
     assert model_limit.exit_behavior == "end"
     assert tool_limit.run_limit == 8
-    assert tool_limit.thread_limit == 50
+    assert tool_limit.thread_limit == 100
     assert tool_limit.exit_behavior == "end"
 
     assert isinstance(middlewares[-2], middleware_module.PromptInjectionGuardMiddleware)
@@ -832,6 +832,23 @@ def test_checkout_limits_allow_preview_order_at_cap():
     }
     assert model_limit.before_model(state_after_add, None) is None
 
+    state_after_place = {
+        "messages": [ToolMessage(content="ok", name="place_order", tool_call_id="t2", status="success")],
+        "run_model_call_count": 8,
+        "thread_model_call_count": 100,
+    }
+    assert model_limit.before_model(state_after_place, None) is None
+
+    state_confirming_preview = {
+        "messages": [
+            AIMessage(content="Preview", response_metadata={"checkout": {"confirmation_id": "abc"}}),
+            HumanMessage(content="yes"),
+        ],
+        "run_model_call_count": 0,
+        "thread_model_call_count": 100,
+    }
+    assert model_limit.before_model(state_confirming_preview, None) is None
+
     state_after_8_tools = {
         "messages": [
             AIMessage(
@@ -842,6 +859,7 @@ def test_checkout_limits_allow_preview_order_at_cap():
         "run_tool_call_count": {"__all__": 8},
         "thread_tool_call_count": {"__all__": 8},
     }
+    assert tool_limit._matches_tool_filter({"id": "p2", "name": "place_order", "args": {}}) is False
     assert tool_limit.after_model(state_after_8_tools, None) is None
 
 

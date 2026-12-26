@@ -493,7 +493,23 @@ async def stream_agent_events(
             or bool(_LIMIT_MESSAGE_RE.search(last_ai_text))
             or planning_cutoff
         )
-        if needs_synthesis and not saw_interrupt:
+        thread_limit_hit = (
+            "thread limit" in effective_reply.lower()
+            or "thread limit" in last_ai_text.lower()
+        )
+        if thread_limit_hit and not saw_interrupt:
+            notice = (
+                "This thread reached its conversation limit. Click **New thread** to keep "
+                "ordering — your cart and saved preferences are still intact."
+            )
+            logger.info(
+                "Genie thread limit reached thread=%s elapsed_ms=%d",
+                public_thread_id,
+                round((time.perf_counter() - started_at) * 1000),
+            )
+            visible_reply_parts.append(notice)
+            yield ("token", {"text": notice})
+        elif needs_synthesis and not saw_interrupt:
             transcript = strip_invisible_and_normalize(_synthesis_transcript(state_messages))
             last_user = strip_invisible_and_normalize(
                 next(
