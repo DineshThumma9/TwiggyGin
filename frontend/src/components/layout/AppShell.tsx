@@ -1,4 +1,4 @@
-import { CheckCircle2, Menu, X } from 'lucide-react'
+import { Menu } from 'lucide-react'
 
 import { FloatingGenie } from '@/components/genie/FloatingGenie'
 import { useUiStore } from '@/stores/ui-store'
@@ -14,8 +14,6 @@ export function AppShell() {
   const activePage = useUiStore((state) => state.activePage)
   const mobileNavOpen = useUiStore((state) => state.mobileNavOpen)
   const setMobileNavOpen = useUiStore((state) => state.setMobileNavOpen)
-  const toast = useUiStore((state) => state.toast)
-  const dismissToast = useUiStore((state) => state.dismissToast)
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-paper text-ink">
       <div className="hidden lg:flex">
@@ -56,24 +54,6 @@ export function AppShell() {
       </div>
 
       {activePage === 'restaurant' && <FloatingGenie />}
-
-      {toast && (
-        <div
-          className="msg-in fixed bottom-5 left-1/2 z-[80] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-xl bg-card px-4 py-2.5 text-sm font-medium text-ink shadow-float"
-          role="status"
-        >
-          <CheckCircle2 size={15} className="shrink-0 text-pine" />
-          <span className="truncate">{toast}</span>
-          <button
-            type="button"
-            onClick={dismissToast}
-            className="ml-1 flex size-5 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-paper hover:text-ink"
-            aria-label="Dismiss notification"
-          >
-            <X size={13} />
-          </button>
-        </div>
-      )}
     </div>
   )
 }

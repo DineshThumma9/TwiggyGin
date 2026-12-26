@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import {
   Bot,
+  Compass,
   House,
   LogIn,
   LogOut,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react'
 
 import { ThemeToggle } from './ThemeToggle'
-import { navigate } from '@/lib/navigation'
+import { handleAppLinkClick, navigate } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth-store'
 import { cartCount, useCartStore } from '@/stores/cart-store'
 import { useProfileStore } from '@/stores/profile-store'
@@ -44,7 +45,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const profileName = useProfileStore((state) => state.name)
   const locality = useProfileStore((state) => state.locality)
   const city = useProfileStore((state) => state.city)
-  const isAuthenticated = useProfileStore((state) => state.isAuthenticated)
+  const isAuthenticated = useAuthStore((state) => state.status === 'authenticated')
   const signOut = useAuthStore((state) => state.signOut)
 
   useEffect(() => {
@@ -259,11 +260,30 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           )}
         </button>
 
+        {!isAuthenticated && (
+          <a
+            href="/landing"
+            onClick={(event) => {
+              if (mobile) setMobileNavOpen(false)
+              handleAppLinkClick(event, '/landing')
+            }}
+            title={isCollapsed ? 'Product tour' : undefined}
+            aria-label="Product tour"
+            className={cn(
+              'mt-1.5 flex h-9 items-center rounded-lg text-xs font-medium text-ink-soft transition-colors hover:bg-card hover:text-ink',
+              isCollapsed ? 'mx-auto w-9 justify-center' : 'w-full gap-2 px-2.5',
+            )}
+          >
+            <Compass size={15} />
+            {!isCollapsed && <span>About Twiggy</span>}
+          </a>
+        )}
+
         <button
           type="button"
           onClick={handleAuthAction}
-          title={isCollapsed ? (isAuthenticated ? 'Log out' : 'Sign in') : undefined}
-          aria-label={isAuthenticated ? 'Log out' : 'Sign in'}
+          title={isCollapsed ? (isAuthenticated ? 'Sign out' : 'Sign in') : undefined}
+          aria-label={isAuthenticated ? 'Sign out' : 'Sign in'}
           className={cn(
             'mt-1.5 flex h-9 items-center rounded-lg text-xs font-medium transition-colors',
             isAuthenticated
@@ -273,7 +293,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           )}
         >
           {isAuthenticated ? <LogOut size={15} /> : <LogIn size={15} />}
-          {!isCollapsed && <span>{isAuthenticated ? 'Log out' : 'Sign in'}</span>}
+          {!isCollapsed && <span>{isAuthenticated ? 'Sign out' : 'Sign in'}</span>}
         </button>
       </div>
     </aside>

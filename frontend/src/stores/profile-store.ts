@@ -122,7 +122,7 @@ export const useProfileStore = create<ProfileState>()(
           set(profileFieldsFromUser(user))
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            useAuthStore.getState().signOut()
+            useAuthStore.getState().signOut('expired')
           }
         }
       },
@@ -141,7 +141,7 @@ export const useProfileStore = create<ProfileState>()(
           void useCartStore.getState().fetchCart()
           return { ok: true }
         } catch (error) {
-          if (isApiError(error) && error.status === 401) useAuthStore.getState().signOut()
+          if (isApiError(error) && error.status === 401) useAuthStore.getState().signOut('expired')
           return {
             ok: false,
             error: isApiError(error)
@@ -180,7 +180,7 @@ export const useProfileStore = create<ProfileState>()(
           void useCartStore.getState().fetchCart()
           return { ok: true }
         } catch (error) {
-          if (isApiError(error) && error.status === 401) useAuthStore.getState().signOut()
+          if (isApiError(error) && error.status === 401) useAuthStore.getState().signOut('expired')
           return {
             ok: false,
             error: isApiError(error)

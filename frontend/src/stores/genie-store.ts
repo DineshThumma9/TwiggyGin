@@ -205,7 +205,7 @@ async function runStreamTurn(
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
     if (error instanceof ApiError && error.status === 401) {
-      useAuthStore.getState().signOut()
+      useAuthStore.getState().signOut('expired')
       return
     }
     const message =

@@ -140,10 +140,10 @@ export function AuthLayout({ panelTitle, panelDescription, children }: AuthLayou
 
           <div className="relative z-10 flex h-full w-full flex-col p-9 xl:p-14">
             <a
-              href="/"
-              onClick={(event) => handleAppLinkClick(event, '/')}
+              href="/landing"
+              onClick={(event) => handleAppLinkClick(event, '/landing')}
               className="w-fit rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-[#f2f5ef]/60"
-              aria-label="Twiggy home"
+              aria-label="Twiggy landing page"
             >
               <BrandMark inverse />
             </a>
@@ -175,18 +175,28 @@ export function AuthLayout({ panelTitle, panelDescription, children }: AuthLayou
         <main className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center justify-between gap-3 px-5 pt-5 sm:px-8 sm:pt-6">
             <a
-              href="/"
-              onClick={(event) => handleAppLinkClick(event, '/')}
+              href="/landing"
+              onClick={(event) => handleAppLinkClick(event, '/landing')}
               className="w-fit rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-pine/35 lg:hidden"
-              aria-label="Twiggy home"
+              aria-label="Twiggy landing page"
             >
               <BrandMark />
             </a>
             <div className="ml-auto flex items-center gap-2">
-              <span className="hidden items-center gap-1.5 rounded-full bg-card px-3.5 py-2 text-xs font-medium text-ink-soft shadow-soft sm:inline-flex lg:hidden">
-                <span className="size-1.5 rounded-full bg-online" />
-                Genie is online
-              </span>
+              <a
+                href="/landing"
+                onClick={(event) => handleAppLinkClick(event, '/landing')}
+                className="inline-flex h-9 items-center rounded-full border border-line bg-card px-3.5 text-xs font-medium text-ink-soft transition-colors hover:bg-mist hover:text-ink"
+              >
+                Tour
+              </a>
+              <a
+                href="/"
+                onClick={(event) => handleAppLinkClick(event, '/')}
+                className="hidden h-9 items-center rounded-full border border-line bg-card px-3.5 text-xs font-medium text-ink-soft transition-colors hover:bg-mist hover:text-ink sm:inline-flex"
+              >
+                Open app
+              </a>
               <ThemeToggle />
             </div>
           </header>

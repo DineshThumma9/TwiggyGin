@@ -148,7 +148,7 @@ function mapServerOrder(order: ServerOrder): Order {
 
 async function toActionError(error: unknown, fallback: string): Promise<ActionResult> {
   if (isApiError(error)) {
-    if (error.status === 401) useAuthStore.getState().signOut()
+    if (error.status === 401) useAuthStore.getState().signOut('expired')
     return { ok: false, error: error.message, code: error.code }
   }
   return { ok: false, error: fallback }
@@ -172,7 +172,7 @@ export const useCartStore = create<CartState>()(
           set({ lines: mapServerCart(cart), preview: null, isLoadingCart: false })
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            useAuthStore.getState().signOut()
+            useAuthStore.getState().signOut('expired')
             return
           }
           set({
@@ -189,7 +189,7 @@ export const useCartStore = create<CartState>()(
           set({ orders: orders.map(mapServerOrder), isLoadingOrders: false })
         } catch (error) {
           if (isApiError(error) && error.status === 401) {
-            useAuthStore.getState().signOut()
+            useAuthStore.getState().signOut('expired')
             return
           }
           set({ isLoadingOrders: false })

@@ -16,6 +16,7 @@ interface UiState {
   setMobileNavOpen: (open: boolean) => void
   setGenieWindowOpen: (open: boolean) => void
   toggleGenieWindow: () => void
+  resetNavigation: () => void
   showToast: (message: string) => void
   dismissToast: () => void
 }
@@ -42,6 +43,13 @@ export const useUiStore = create<UiState>()(
       setMobileNavOpen: (mobileNavOpen) => set({ mobileNavOpen }),
       setGenieWindowOpen: (genieWindowOpen) => set({ genieWindowOpen }),
       toggleGenieWindow: () => set((state) => ({ genieWindowOpen: !state.genieWindowOpen })),
+      resetNavigation: () =>
+        set({
+          activePage: 'home',
+          selectedRestaurantId: null,
+          mobileNavOpen: false,
+          genieWindowOpen: false,
+        }),
       showToast: (toast) => {
         set({ toast })
         window.setTimeout(() => {
