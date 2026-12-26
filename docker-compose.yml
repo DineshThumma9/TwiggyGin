@@ -17,5 +17,42 @@ services:
       timeout: 3s
       retries: 10
 
+  backend:
+    build:
+      context: ./backend
+    container_name: twiggy-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      # Linked internally to Compose services; overrides backend/.env host URLs.
+      DATABASE_URL: postgresql+asyncpg://twiggy:twiggy_dev_password@postgres:5432/twiggy
+      MCP_URL: http://127.0.0.1:8000/mcp/
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+    command: sh -c "python -m app.seed && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: twiggy-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:8080"
+
 volumes:
   twiggy_pgdata:

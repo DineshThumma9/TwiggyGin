@@ -39,7 +39,7 @@ if docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null | grep -q 
   echo "Postgres ($PG_CONTAINER) is already running."
 else
   echo "Starting Postgres ($PG_CONTAINER)..."
-  docker compose -f "$ROOT_DIR/docker-compose.yml" up -d --wait
+  docker compose -f "$ROOT_DIR/docker-compose.yml" up -d --wait postgres
 fi
 
 # 2. Check Herdr connectivity (works via HERDR_ENV=1 or any reachable Herdr server)
