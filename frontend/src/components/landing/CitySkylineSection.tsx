@@ -25,14 +25,14 @@ export function CitySkylineSection({
     <section
       ref={pinSectionRef}
       id="cities-pin-wrapper"
-      className="relative h-[calc(100vh-4rem)] w-full overflow-hidden border-y border-[var(--lp-border-soft)] bg-gradient-to-b from-[var(--lp-bg)] via-[var(--lp-surface-muted)]/40 to-[var(--lp-bg)]"
+      className="relative h-[calc(100svh-4rem)] w-full overflow-hidden border-y border-[var(--lp-border-soft)] bg-gradient-to-b from-[var(--lp-bg)] via-[var(--lp-surface-muted)]/40 to-[var(--lp-bg)]"
     >
-      <div className="flex h-full w-full flex-col justify-between py-6 sm:py-10">
+      <div className="flex h-full w-full flex-col justify-center py-[4vh]">
         {/* Top City Spotlight Header & Breadcrumbs */}
         <div className="z-20 mx-auto max-w-5xl px-4 text-center">
-          <div className="mb-3 flex items-center justify-center gap-3 text-xs font-extrabold uppercase tracking-wider sm:gap-5 sm:text-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-center gap-1 text-[10px] font-extrabold uppercase tracking-wider sm:gap-5 sm:text-sm">
             {CITIES_DATA.map((city, idx) => (
-              <span key={city.name} className="inline-flex items-center gap-3 sm:gap-5">
+              <span key={city.name} className="inline-flex items-center gap-1 sm:gap-5">
                 <span
                   className={
                     idx === activeCityIndex
@@ -50,13 +50,13 @@ export function CitySkylineSection({
           <h2 className="lp-display text-3xl font-bold tracking-tight text-[var(--lp-ink)] sm:text-5xl">
             {activeCity.name}
           </h2>
-          <p className="mt-1 text-xs font-semibold text-[var(--lp-primary)] sm:text-sm">
+          <p className="mt-1 text-xs font-semibold text-[var(--lp-sky)] sm:text-sm">
             {activeCity.sub}
           </p>
         </div>
 
         {/* Convex Horizontal Rotating City Silhouettes Stage */}
-        <div className="relative my-2 flex w-full flex-1 items-center overflow-hidden">
+        <div className="relative my-2 flex w-full flex-1 items-center overflow-hidden max-sm:max-h-[76vw]">
           <svg
             viewBox="0 0 1200 260"
             preserveAspectRatio="none"
@@ -71,23 +71,20 @@ export function CitySkylineSection({
             />
           </svg>
 
-          <div ref={trackRef} className="flex items-center will-change-transform">
+          <div ref={trackRef} className="flex h-full items-center will-change-transform">
             {CITIES_DATA.map((city, idx) => (
               <div
                 key={city.name}
                 ref={(el) => {
                   if (cardRefs.current) cardRefs.current[idx] = el
                 }}
-                className="flex flex-shrink-0 flex-col items-center justify-center px-6 transition-colors duration-200 will-change-transform"
+                className="h-full flex-shrink-0 px-1 transition-colors duration-200 will-change-transform"
                 style={{ width: '440px' }}
               >
                 <div
-                  className="h-[145px] w-full text-[var(--lp-ink)] sm:h-[175px]"
+                  className="h-full w-full text-[var(--lp-ink)] max-sm:scale-y-125"
                   dangerouslySetInnerHTML={{ __html: city.svg }}
                 />
-                <span className="lp-display mt-2 text-lg font-bold tracking-wide text-[var(--lp-ink)]">
-                  {city.name}
-                </span>
               </div>
             ))}
           </div>

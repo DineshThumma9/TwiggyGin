@@ -151,6 +151,12 @@ class OrderDeliveryNote:     # table: order_delivery_notes
 
 LangGraph additionally persists conversation state (`AsyncPostgresSaver`) and cross-thread user preferences (`AsyncPostgresStore`) in PostgreSQL.
 
+### Key Contracts & Runtime Behavior
+
+- **Order lifecycle simulator (`services/orders.py`):** Status advances deterministically from `created_at` — `0s` `PLACED` → `30s` `ACCEPTED` → `60s` `PREPARING` → `120s` `OUT_FOR_DELIVERY` → `180s` `DELIVERED`. `cancel_order` is allowed only while `PLACED` or `ACCEPTED` (atomic update with a 60-second cutoff).
+- **Dish-level catalog search:** In addition to `/api/restaurants`, `GET /api/dishes` (`routers/catalog.py`) searches across all dishes with diet, allergen, spice, price, rating, and ETA filters.
+- **Chat SSE stream (`POST /api/chat/stream`):** Emits typed Server-Sent Events: `meta`, `token`, `tool_start`, `tool_end`, `preview`, `interrupt`, `done`, and `error` (with `: ping` keepalives every 15 s).
+
 ---
 
 ## Request Lifecycle & Agent Design

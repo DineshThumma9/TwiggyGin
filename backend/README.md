@@ -26,6 +26,17 @@ uv run python scripts/run_evals.py --limit 40 --out evals/report.json
 uv run pytest tests/test_deepeval.py      # DeepEval deterministic metrics
 ```
 
+## Genie CLI
+
+Registered as `genie` (`src/app/cli.py`) for quick local agent runs and debugging:
+
+```bash
+uv run genie turn "spicy veg under 300"   # single agent turn
+uv run genie replay "msg 1" "msg 2"       # multi-turn replay on one thread
+uv run genie list-intents --pretty        # browse sample intents
+uv run genie eval --limit 5 --pretty      # run targeted deterministic evals
+```
+
 ## Docker Build Options
 
 - `PRELOAD_ONNX=1` *(default)*: preloads the local INT8 ONNX prompt-injection model at build time and sets `HF_HUB_OFFLINE=1` at runtime.

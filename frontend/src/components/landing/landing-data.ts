@@ -1,3 +1,5 @@
+import { cityArt } from './city-art'
+
 export interface LoudDish {
   name: string
   svg: string
@@ -114,7 +116,7 @@ export const CITIES_DATA: CitySkyline[] = [
   {
     name: 'Bangalore',
     sub: 'Vidhana Soudha • UB City • Garden City Express',
-    svg: `<svg viewBox="0 0 380 140" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full">
+    svg: cityArt('Bangalore', `
       <line x1="8" y1="128" x2="372" y2="128" stroke-width="3"/>
       <path d="M22 128 V90 H34 V76 H44 V90 H56 V128"/>
       <path d="M26 76 L39 62 L52 76"/>
@@ -133,12 +135,12 @@ export const CITIES_DATA: CitySkyline[] = [
       <rect x="264" y="58" width="36" height="70"/>
       <path d="M312 128 V88 Q336 70 360 88 V128"/>
       <path d="M328 128 V104 Q336 94 344 104 V128"/>
-    </svg>`,
+    `),
   },
   {
     name: 'Hyderabad',
     sub: 'Charminar • Golconda Fort • HITEC City',
-    svg: `<svg viewBox="0 0 380 140" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full">
+    svg: cityArt('Hyderabad', `
       <line x1="8" y1="128" x2="372" y2="128" stroke-width="3"/>
       <path d="M20 128 V92 H36 V100 H52 V92 H68 V100 H84 V92 H100 V128"/>
       <path d="M132 128 V44 L138 30 L144 44 V128"/>
@@ -152,12 +154,12 @@ export const CITIES_DATA: CitySkyline[] = [
       <line x1="254" y1="100" x2="282" y2="100"/>
       <rect x="304" y="66" width="28" height="62"/>
       <path d="M340 128 V86 L356 74 L366 86 V128"/>
-    </svg>`,
+    `),
   },
   {
     name: 'Chennai',
     sub: 'Kapaleeshwarar Gopuram • Ripon Building • Marina Lighthouse',
-    svg: `<svg viewBox="0 0 380 140" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full">
+    svg: cityArt('Chennai', `
       <line x1="8" y1="128" x2="372" y2="128" stroke-width="3"/>
       <path d="M24 128 V86 H108 V128"/>
       <rect x="56" y="56" width="20" height="30"/>
@@ -174,12 +176,12 @@ export const CITIES_DATA: CitySkyline[] = [
       <path d="M250 24 L261 12 L272 24"/>
       <rect x="296" y="76" width="28" height="52"/>
       <rect x="334" y="88" width="26" height="40"/>
-    </svg>`,
+    `),
   },
   {
     name: 'Mumbai',
     sub: 'Gateway of India • Sea Link • Maximum City',
-    svg: `<svg viewBox="0 0 380 140" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full">
+    svg: cityArt('Mumbai', `
       <line x1="8" y1="128" x2="372" y2="128" stroke-width="3"/>
       <path d="M16 128 L60 46 L104 128"/>
       <line x1="60" y1="46" x2="60" y2="128"/>
@@ -193,7 +195,7 @@ export const CITIES_DATA: CitySkyline[] = [
       <line x1="258" y1="52" x2="258" y2="38"/>
       <rect x="296" y="34" width="28" height="94"/>
       <rect x="332" y="56" width="26" height="72"/>
-    </svg>`,
+    `),
   },
 ]
 

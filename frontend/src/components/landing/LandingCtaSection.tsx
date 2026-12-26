@@ -1,4 +1,4 @@
-import { navigate } from '@/lib/navigation'
+import { rideToAuth } from './delivery-ride'
 
 export function LandingCtaSection() {
   return (
@@ -26,17 +26,18 @@ export function LandingCtaSection() {
           Join Twiggy across Bangalore, Hyderabad, Chennai, and Mumbai. Zero delivery fees on your first 5 wishes, live scooty tracking, and instant one-tap checkout.
         </p>
 
-        <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
+        <div className="mt-8 flex max-sm:pl-10 flex-col items-center justify-center gap-4 sm:flex-row">
           <button
             type="button"
-            onClick={() => navigate('/signup')}
-            className="lp-display w-full rounded-2xl border-2 border-[var(--lp-primary)] bg-[var(--lp-primary)] px-8 py-4 text-lg font-bold tracking-wide text-[var(--lp-primary-fg)] shadow-lg transition-all hover:bg-[var(--lp-primary-hover)] active:scale-95 sm:w-auto"
+            data-signup
+            onClick={() => rideToAuth('/signup')}
+            className="lp-display w-full rounded-2xl border-2 border-white bg-white px-8 py-4 text-lg font-bold tracking-wide text-[#16543f] shadow-lg transition-all hover:bg-[#f7ead2] active:scale-95 sm:w-auto"
           >
             Sign Up Free ⚡
           </button>
           <button
             type="button"
-            onClick={() => navigate('/login')}
+            onClick={() => rideToAuth('/login')}
             className="lp-display w-full rounded-2xl border-2 border-white/30 bg-white/10 px-8 py-4 text-lg font-bold tracking-wide text-white backdrop-blur-sm transition-all hover:bg-white hover:text-[#171715] active:scale-95 sm:w-auto"
           >
             Sign In

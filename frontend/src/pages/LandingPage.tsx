@@ -6,10 +6,11 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { CitySkylineSection } from '@/components/landing/CitySkylineSection'
 import { EscalatorHero, type DraggedDishState } from '@/components/landing/EscalatorHero'
 import { GenieOrderSection } from '@/components/landing/GenieOrderSection'
+import { setupDeliveryRide } from '@/components/landing/delivery-ride'
 import { LandingCtaSection } from '@/components/landing/LandingCtaSection'
 import { LandingHeader } from '@/components/landing/LandingHeader'
 import { ReceiptSection } from '@/components/landing/ReceiptSection'
-import { ScooterTrackSection } from '@/components/landing/ScooterTrackSection'
+import { DeliveryRoad, Rider, ScooterTrackSection } from '@/components/landing/ScooterTrackSection'
 import {
   CITIES_DATA,
   LOUD_DISHES,
@@ -69,10 +70,7 @@ export function LandingPage() {
   const timerRingRef = useRef<SVGCircleElement | null>(null)
   const timerHandRef = useRef<SVGLineElement | null>(null)
 
-  const companionLaneRef = useRef<HTMLDivElement | null>(null)
-  const companionScootyRef = useRef<HTMLDivElement | null>(null)
-  const companionTrailRef = useRef<HTMLDivElement | null>(null)
-
+  const riderRef = useRef<SVGSVGElement | null>(null)
   const receiptSectionRef = useRef<HTMLElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
 
@@ -290,6 +288,7 @@ export function LandingPage() {
 
   useEffect(() => {
     const mm = gsap.matchMedia()
+    let rideObserver: ResizeObserver | undefined
 
     const ctx = gsap.context(() => {
       const updateBeltPositions = (phase: number) => {
@@ -319,8 +318,8 @@ export function LandingPage() {
       const updateCitiesLayout = (progress: number) => {
         const track = cityTrackRef.current
         if (!track) return
-        const vw = window.innerWidth
-        const cardW = vw < 640 ? 320 : 440
+        const vw = track.parentElement!.clientWidth
+        const cardW = Math.min(vw * 0.94, 1100, track.clientHeight * 2.45)
         const startX = vw / 2 - cardW / 2
         const maxShift = (CITIES_DATA.length - 1) * cardW
         const currentX = startX - progress * maxShift
@@ -344,10 +343,10 @@ export function LandingPage() {
             nextIdx = idx
           }
 
-          const scale = Math.max(0.64, 1.28 - absD * 0.42)
+          const scale = Math.max(0.64, 1 - absD * 0.35)
           const translateY = Math.min(44, absD * absD * 22)
           const rotateZ = Math.max(-8, Math.min(8, normDist * 4.5))
-          const opacity = Math.max(0.25, 1 - absD * 0.48)
+          const opacity = Math.max(0.25, 1 - absD * 0.75)
 
           card.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotate(${rotateZ.toFixed(2)}deg)`
           card.style.opacity = opacity.toFixed(3)
@@ -391,6 +390,7 @@ export function LandingPage() {
           scrub: 0.6,
           invalidateOnRefresh: true,
           onUpdate: (self) => updateCitiesLayout(self.progress),
+          onRefresh: (self) => updateCitiesLayout(self.progress),
         })
       }
 
@@ -408,7 +408,7 @@ export function LandingPage() {
             trigger: scooterSectionRef.current,
             start: 'top 65%',
             end: 'bottom 75%',
-            scrub: 0.5,
+            scrub: true,
             invalidateOnRefresh: true,
             onUpdate: (self) => {
               const p = self.progress
@@ -432,37 +432,14 @@ export function LandingPage() {
           motionPath: {
             path: routePath,
             align: routePath,
-            alignOrigin: [0.5, 0.5],
+            alignOrigin: [36 / 110, 0.5],
             autoRotate: true,
           },
         })
       }
 
-      // 4. Persistent Companion Scooter riding till the end of the page
-      if (scooterSectionRef.current && companionLaneRef.current && companionScootyRef.current) {
-        ScrollTrigger.create({
-          trigger: scooterSectionRef.current,
-          start: 'bottom 80%',
-          endTrigger: rootRef.current ?? undefined,
-          end: 'bottom bottom',
-          scrub: 0.35,
-          invalidateOnRefresh: true,
-          onUpdate: (self) => {
-            const lane = companionLaneRef.current
-            const scooty = companionScootyRef.current
-            const trail = companionTrailRef.current
-            if (!lane || !scooty) return
-
-            const visible = self.progress > 0.01
-            lane.style.opacity = visible ? '1' : '0'
-            const laneHeight = lane.clientHeight || 300
-            const travel = Math.max(0, laneHeight - 56) * self.progress
-            scooty.style.transform = `translate3d(0, ${travel.toFixed(1)}px, 0)`
-            if (trail) {
-              trail.style.height = `${(travel + 18).toFixed(1)}px`
-            }
-          },
-        })
+      if (rootRef.current && routePathRef.current && scootyRef.current && riderRef.current) {
+        rideObserver = setupDeliveryRide(rootRef.current, routePathRef.current, scootyRef.current, riderRef.current)
       }
 
       // 5. Receipt Unroll Trigger on Scroll
@@ -477,6 +454,7 @@ export function LandingPage() {
     }, rootRef)
 
     return () => {
+      rideObserver?.disconnect()
       ctx.revert()
       mm.revert()
       if (writingTimeoutRef.current) window.clearTimeout(writingTimeoutRef.current)
@@ -488,7 +466,7 @@ export function LandingPage() {
   return (
     <div
       ref={rootRef}
-      className={`landing-root ${theme === 'dark' ? 'landing-theme-dark' : 'landing-theme-light'} min-h-screen overflow-x-hidden antialiased selection:bg-[var(--lp-accent)]/35 selection:text-[var(--lp-ink)]`}
+      className={`landing-root relative ${theme === 'dark' ? 'landing-theme-dark' : 'landing-theme-light'} min-h-screen overflow-x-hidden antialiased selection:bg-[var(--lp-accent)]/35 selection:text-[var(--lp-ink)]`}
     >
       <LandingHeader activeCity={activeCity} />
 
@@ -552,45 +530,16 @@ export function LandingPage() {
       />
 
       <LandingCtaSection />
+      <DeliveryRoad />
 
-      {/* Persistent Express Scooter Companion (rides alongside you till the end) */}
-      <div
-        ref={companionLaneRef}
+      <svg
+        ref={riderRef}
         aria-hidden="true"
-        className="pointer-events-none fixed top-24 right-2 bottom-10 z-30 flex w-11 flex-col items-center opacity-0 transition-opacity duration-300 sm:right-5 sm:w-14"
+        viewBox="-76 -76 152 152"
+        className="lp-rider pointer-events-none absolute top-0 left-0 z-30 invisible drop-shadow-md"
       >
-        <div className="relative h-full w-full">
-          {/* Subtle vertical dashed express track */}
-          <div className="absolute top-0 bottom-0 left-1/2 w-0.5 -translate-x-1/2 border-l-2 border-dashed border-[var(--lp-border)] opacity-50" />
-          {/* Active highlighted express trail */}
-          <div
-            ref={companionTrailRef}
-            className="absolute top-0 left-1/2 w-1 -translate-x-1/2 rounded-full bg-[var(--lp-sky)] opacity-85"
-            style={{ height: '0px' }}
-          />
-          {/* Top-down Scooty facing downward */}
-          <div ref={companionScootyRef} className="absolute top-0 left-1/2 -ml-6 w-12 will-change-transform sm:-ml-7 sm:w-14">
-            <svg viewBox="-46 -32 126 64" className="h-auto w-full drop-shadow-md" transform="rotate(90)">
-              <polygon points="34,-8 74,-24 74,24 34,8" fill="#FDE68A" opacity="0.45" />
-              <rect x="24" y="-5" width="16" height="10" rx="5" fill="#1B2240" />
-              <rect x="-36" y="-6" width="16" height="12" rx="5" fill="#1B2240" />
-              <path
-                d="M -28 -14 C -10 -18, 18 -16, 30 -8 C 34 -4, 34 4, 30 8 C 18 16, -10 18, -28 14 C -34 10, -34 -10, -28 -14 Z"
-                fill="#38BDF8"
-                stroke="#1B2240"
-                strokeWidth="2.5"
-              />
-              <rect x="-32" y="-12" width="18" height="24" rx="4" fill="#16543F" stroke="#1B2240" strokeWidth="2.2" />
-              <line x1="16" y1="-22" x2="16" y2="22" stroke="#1B2240" strokeWidth="4" strokeLinecap="round" />
-              <circle cx="16" cy="-22" r="3" fill="#F59E0B" />
-              <circle cx="16" cy="22" r="3" fill="#F59E0B" />
-              <ellipse cx="-4" cy="0" rx="11" ry="15" fill="#7C3AED" stroke="#1B2240" strokeWidth="2.2" />
-              <circle cx="1" cy="0" r="10.5" fill="#F59E0B" stroke="#1B2240" strokeWidth="2.5" />
-              <path d="M 7 -7 C 12 -4, 12 4, 7 7" fill="none" stroke="#1B2240" strokeWidth="3" strokeLinecap="round" />
-            </svg>
-          </div>
-        </div>
-      </div>
+        <Rider />
+      </svg>
 
       {/* Toast Notification */}
       <div

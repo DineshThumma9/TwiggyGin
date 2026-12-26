@@ -1,6 +1,7 @@
 /* Scoped Landing Page Theme Tokens (Light & Dark matching Twiggy) & Animations */
 
 .landing-root {
+  --lp-road-unit: clamp(0.44px, 0.075vw, 1px);
   --lp-font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --lp-font-hand: 'Caveat', cursive;
   transition:
@@ -268,5 +269,20 @@
     transform: translateY(0);
     opacity: 1;
     transition: none;
+  }
+}
+
+.lp-rider {
+  width: clamp(68px, 10vw, 152px);
+}
+
+#order-section {
+  padding-top: 9rem;
+  padding-left: clamp(48px, 7vw, 108px);
+}
+
+@media (max-width: 520px) {
+  #inline-receipt-section {
+    padding-left: 46px;
   }
 }

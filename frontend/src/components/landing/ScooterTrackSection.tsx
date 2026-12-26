@@ -23,78 +23,19 @@ export function ScooterTrackSection({
       ref={sectionRef}
       id="scooter-track-section"
       className="relative mx-auto w-full max-w-4xl px-4"
-      style={{ height: '1180px' }}
+      style={{ height: 'min(1180px, (100vw - 2rem) * 1.96667)' }}
     >
       <svg viewBox="0 0 600 1180" className="h-full w-full overflow-visible" preserveAspectRatio="xMidYMid meet">
         <defs>
           <filter id="lpSoftShadow" x="-20%" y="-20%" width="140%" height="140%">
             <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#09090B" floodOpacity="0.28" />
           </filter>
-          <filter id="lpRoadShadow" x="-15%" y="-5%" width="130%" height="110%">
-            <feDropShadow dx="0" dy="8" stdDeviation="10" floodColor="#09090B" floodOpacity="0.28" />
-          </filter>
         </defs>
 
-        {/* Outer Concrete Curb / Shoulder Base */}
-        <path
-          d={ROAD_PATH}
-          fill="none"
-          stroke="var(--lp-road-curb)"
-          strokeWidth="78"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          filter="url(#lpRoadShadow)"
-        />
-
-        {/* Dark Charcoal Asphalt Roadbed */}
-        <path
-          d={ROAD_PATH}
-          fill="none"
-          stroke="var(--lp-road-asphalt)"
-          strokeWidth="64"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Subtle Inner Asphalt Texture */}
-        <path
-          d={ROAD_PATH}
-          fill="none"
-          stroke="var(--lp-road-groove)"
-          strokeWidth="44"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Crisp Outer Shoulder Edge Lines */}
-        <path
-          d={ROAD_PATH}
-          fill="none"
-          stroke="#E2E8F0"
-          strokeWidth="56"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.7"
-        />
-        <path
-          d={ROAD_PATH}
-          fill="none"
-          stroke="var(--lp-road-asphalt)"
-          strokeWidth="51"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {/* Dashed Golden-Yellow Center Lane Divider */}
-        <path
-          d={ROAD_PATH}
-          fill="none"
-          stroke="#FACC15"
-          strokeWidth="3.5"
-          strokeDasharray="16 14"
-          strokeLinecap="round"
-          opacity="0.88"
-        />
+        <defs>
+          <path id="lp-loop" d={ROAD_PATH} vectorEffect="non-scaling-stroke" />
+        </defs>
+        <RoadSurface href="#lp-loop" />
 
         {/* Subtle Directional Road Arrows */}
         <g fill="#FFFFFF" opacity="0.28">
@@ -195,37 +136,74 @@ export function ScooterTrackSection({
 
         {/* Top-Down Delivery Scooter ("Scooty") SVG Group */}
         <g ref={scootyRef} transform="translate(300, 10)" filter="url(#lpSoftShadow)">
-          <polygon points="34,-8 74,-24 74,24 34,8" fill="#FDE68A" opacity="0.5" />
-          <rect x="24" y="-5" width="16" height="10" rx="5" fill="#1B2240" />
-          <rect x="-36" y="-6" width="16" height="12" rx="5" fill="#1B2240" />
-          <path
-            d="M -28 -14 C -10 -18, 18 -16, 30 -8 C 34 -4, 34 4, 30 8 C 18 16, -10 18, -28 14 C -34 10, -34 -10, -28 -14 Z"
-            fill="#38BDF8"
-            stroke="#1B2240"
-            strokeWidth="2.5"
-          />
-          <rect x="-32" y="-12" width="18" height="24" rx="4" fill="#16543F" stroke="#1B2240" strokeWidth="2.2" />
-          <text
-            x="-23"
-            y="3"
-            textAnchor="middle"
-            fontSize="7"
-            fontWeight="800"
-            fill="#FFFFFF"
-            transform="rotate(-90 -23 0)"
-          >
-            TWG
-          </text>
-          <line x1="16" y1="-22" x2="16" y2="22" stroke="#1B2240" strokeWidth="4" strokeLinecap="round" />
-          <circle cx="16" cy="-22" r="3" fill="#F59E0B" />
-          <circle cx="16" cy="22" r="3" fill="#F59E0B" />
-          <path d="M -2 -14 C 6 -18, 12 -18, 16 -16" stroke="#6D28D9" strokeWidth="6" strokeLinecap="round" fill="none" />
-          <path d="M -2 14 C 6 18, 12 18, 16 16" stroke="#6D28D9" strokeWidth="6" strokeLinecap="round" fill="none" />
-          <ellipse cx="-4" cy="0" rx="11" ry="15" fill="#7C3AED" stroke="#1B2240" strokeWidth="2.2" />
-          <circle cx="1" cy="0" r="10.5" fill="#F59E0B" stroke="#1B2240" strokeWidth="2.5" />
-          <path d="M 7 -7 C 12 -4, 12 4, 7 7" fill="none" stroke="#1B2240" strokeWidth="3" strokeLinecap="round" />
+          <Rider />
         </g>
       </svg>
     </section>
+  )
+}
+
+export function Rider() {
+  return (
+    <>
+      <polygon points="34,-8 74,-24 74,24 34,8" fill="#FDE68A" opacity="0.5" />
+      <rect x="24" y="-5" width="16" height="10" rx="5" fill="#1B2240" />
+      <rect x="-36" y="-6" width="16" height="12" rx="5" fill="#1B2240" />
+      <path
+        d="M -28 -14 C -10 -18, 18 -16, 30 -8 C 34 -4, 34 4, 30 8 C 18 16, -10 18, -28 14 C -34 10, -34 -10, -28 -14 Z"
+        fill="#38BDF8"
+        stroke="#1B2240"
+        strokeWidth="2.5"
+      />
+      <rect x="-32" y="-12" width="18" height="24" rx="4" fill="#16543F" stroke="#1B2240" strokeWidth="2.2" />
+      <text
+        x="-23"
+        y="3"
+        textAnchor="middle"
+        fontSize="7"
+        fontWeight="800"
+        fill="#FFFFFF"
+        transform="rotate(-90 -23 0)"
+      >
+        TWG
+      </text>
+      <line x1="16" y1="-22" x2="16" y2="22" stroke="#1B2240" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="16" cy="-22" r="3" fill="#F59E0B" />
+      <circle cx="16" cy="22" r="3" fill="#F59E0B" />
+      <path d="M -2 -14 C 6 -18, 12 -18, 16 -16" stroke="#6D28D9" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <path d="M -2 14 C 6 18, 12 18, 16 16" stroke="#6D28D9" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <ellipse cx="-4" cy="0" rx="11" ry="15" fill="#7C3AED" stroke="#1B2240" strokeWidth="2.2" />
+      <circle cx="1" cy="0" r="10.5" fill="#F59E0B" stroke="#1B2240" strokeWidth="2.5" />
+      <path d="M 7 -7 C 12 -4, 12 4, 7 7" fill="none" stroke="#1B2240" strokeWidth="3" strokeLinecap="round" />
+    </>
+  )
+}
+
+function RoadSurface({ href }: { href: string }) {
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <use href={href} stroke="var(--lp-road-curb)" strokeWidth="calc(78 * var(--lp-road-unit))" />
+      <use href={href} stroke="var(--lp-road-asphalt)" strokeWidth="calc(64 * var(--lp-road-unit))" />
+      <use href={href} stroke="#e2e8f0" strokeWidth="calc(56 * var(--lp-road-unit))" opacity=".7" />
+      <use href={href} stroke="var(--lp-road-asphalt)" strokeWidth="calc(51 * var(--lp-road-unit))" />
+      <use href={href} stroke="#facc15" strokeWidth="calc(3.5 * var(--lp-road-unit))" strokeDasharray="16 14" opacity=".88" />
+    </g>
+  )
+}
+
+export function DeliveryRoad() {
+  return (
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 h-full w-full" fill="none">
+      <defs>
+        <path id="lp-delivery-road" />
+        <mask id="lp-road-reveal" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+          <use id="lp-road-ahead" href="#lp-delivery-road" stroke="white" strokeWidth="82" strokeLinecap="round" />
+        </mask>
+      </defs>
+      <g mask="url(#lp-road-reveal)">
+        <RoadSurface href="#lp-delivery-road" />
+        <use id="lp-road-trail" href="#lp-delivery-road" stroke="var(--lp-sky)" strokeWidth="calc(4.5 * var(--lp-road-unit))" strokeLinecap="round" />
+      </g>
+    </svg>
   )
 }
