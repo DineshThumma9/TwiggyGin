@@ -1,102 +1,201 @@
 # Twiggy Genie Architecture
 
-Twiggy Genie runs as a **single async FastAPI application** (`backend/src/app/main.py`) backed by PostgreSQL 17, serving the REST Commerce API, the remote Streamable HTTP MCP server (`/mcp`), and the Genie SSE chat endpoint (`/api/chat/stream`), consumed by a React + Vite + Zustand frontend.
+Three logical pieces — **Twiggy Commerce API**, **Twiggy MCP Server**, and **Genie Web App** — backed by PostgreSQL 17. On deployment, FastAPI mounts `/mcp` in the same async process so REST and MCP share one modular service layer (`backend/src/app/services/`) and identical code-level guardrails.
 
-## System Overview
+---
+
+## System Diagram
 
 ```mermaid
 flowchart LR
-    UI["Genie Web App (React + Vite + Zustand)"]
-    EXT["External MCP Clients (Claude / Cursor / Inspector)"]
+  subgraph Client["Clients"]
+    Web["Genie Web App<br/>React 19 · Zustand · Zod · Tailwind"]
+    Ext["External MCP Clients<br/>Claude · Cursor · MCP Inspector"]
+  end
 
-    subgraph API["FastAPI Backend (backend/src/app)"]
-        REST["REST Routers (/api/*)"]
-        CHAT["Chat Router (/api/chat/stream)"]
-        MCP["MCP Server (/mcp, Streamable HTTP)"]
-        AGENT["Genie Agent (LangChain + LangGraph)"]
-        GUARD["Code Guardrails + Injection Guard (ONNX / Lakera)"]
-        SVC["Shared Service Layer (auth, catalog, cart, orders)"]
-    end
+  subgraph Edge["Entrypoint"]
+    Vercel["Vercel SPA + Rewrites<br/>/api/* · /mcp · /mcp/*"]
+  end
 
-    subgraph DB["PostgreSQL 17"]
-        APPDB["App Tables (users, restaurants, dishes, carts, orders, previews)"]
-        CKPT["LangGraph Checkpointer (per-user threads)"]
-        STORE["LangGraph Store (long-term preferences)"]
-    end
+  subgraph App["FastAPI Backend (async, modular)"]
+    Auth["Bearer JWT Auth<br/>protect_mcp_endpoint / deps"]
+    REST["REST Routers<br/>/api/auth · catalog · cart · orders · chat"]
+    MCP["FastMCP Streamable HTTP<br/>/mcp (8 tools)"]
+    Agent["Genie Agent (LangGraph)<br/>middleware + 8 MCP + 2 memory tools"]
+    Services["Shared Services + Guardrails<br/>catalog · cart · orders · guardrails"]
+    Usage["Per-Role Usage Tracker<br/>usage.py (ContextVar)"]
+  end
 
-    LLM["Configured LLM Provider (Sarvam / NVIDIA / Mistral / Groq / OpenRouter)"]
-    LS["LangSmith Tracing (twig / twig-prod)"]
+  subgraph Guard["External / Local Checks"]
+    Det["Prompt-Injection Detector<br/>Lakera Guard v2 (prod) or INT8 ONNX"]
+    LLM["LLM Provider<br/>Sarvam / NVIDIA / Groq / etc."]
+  end
 
-    UI -->|JWT + JSON| REST
-    UI -->|JWT + SSE| CHAT
-    EXT -->|Bearer JWT| MCP
-    REST --> SVC
-    CHAT --> AGENT
-    AGENT -->|MCPAdapter + Bearer JWT| MCP
-    MCP --> SVC
-    SVC --> GUARD
-    SVC --> APPDB
-    AGENT --> CKPT
-    AGENT --> STORE
-    AGENT --> LLM
-    AGENT -.-> LS
+  subgraph DB["PostgreSQL 17"]
+    Tables["App Tables<br/>users · restaurants · dishes · cart_items<br/>order_confirmations · orders · order_items · delivery_notes"]
+    LG["LangGraph Persistence<br/>AsyncPostgresSaver + AsyncPostgresStore"]
+  end
+
+  Web --> Vercel
+  Ext --> Vercel
+  Vercel --> Auth
+  Auth --> REST
+  Auth --> MCP
+  REST --> Agent
+  Agent -->|"Bearer JWT (cached schemas)"| MCP
+  Agent --> Det
+  Agent --> LLM
+  Agent --> Usage
+  Agent --> LG
+  REST --> Services
+  MCP --> Services
+  Services --> Tables
 ```
 
-## Components
+---
 
-### 1. Auth & Per-User Isolation (`services/auth.py`, `security.py`)
-- Passwords hashed with Argon2 (`pwdlib[argon2]`).
-- Stateless JWT bearer tokens (`PyJWT`) authenticate REST, `/api/chat/stream`, and `/mcp`.
-- `protect_mcp_endpoint` middleware rejects missing/invalid bearer tokens with HTTP `401` before requests reach FastMCP.
-- Every cart, order, confirmation preview, LangGraph thread (`{user_id}:{thread_id}`), and memory namespace (`("users", user_id, "preferences")`) is scoped to a single user.
-- `POST /api/eval/token` (gated by `ENABLE_EVAL_AUTH`) provisions isolated test users for automated evaluation.
+## Stack
 
-### 2. Commerce API & Shared Service Layer (`services/`)
-- **Catalog (`services/catalog.py`):** Seeds 120 restaurants and 3,000 dishes from `backend/data/twiggy_genie_v1/`. Search supports city, query (matching restaurant and dish names), cuisine, diet, max price, rating, open status, and distance-based ETA (`prep_minutes` + travel estimate).
-- **Cart (`services/cart.py`):** Single-restaurant cart enforced with `SELECT ... FOR UPDATE` row locking on the user. Supports atomic `replace_cart=True` only **after** all dish/restaurant/diet/allergen guardrails pass so a rejected dish never wipes an existing cart.
-- **Orders (`services/orders.py`):** Lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (plus `CANCELLED`) driven by a time-based status simulator.
+- **Frontend (`frontend/`):** React 19, Vite 8, TypeScript, **Zustand** (state management), **Zod** (validation), Tailwind CSS v4, shadcn-style UI components (`components.json`), `react-markdown`, `lucide-react`, `gsap`.
+- **Backend (`backend/src/app/`):** Async-first FastAPI + SQLModel + PostgreSQL 17 (`asyncpg`), modular layout: `routers/`, `services/`, `mcp/`, `agent/`, `models/`, `schemas/`.
+- **MCP Server (`mcp/mcp.py`):** Remote Streamable HTTP mounted at `/mcp` (middleware rewrites `/mcp` → `/mcp/` internally so clients never hit a 307 redirect). Exposes the exact 8 required tools and strips free-form restaurant `description` fields from assistant-facing outputs.
+- **Shared Service Layer (`services/`):** Both REST routes and MCP tools call the same `catalog.py`, `cart.py`, `orders.py`, `guardrails.py`, and `auth.py` functions — zero duplicated business logic.
 
-### 3. MCP Server (`mcp/mcp.py`)
-- Mounted at `/mcp` via FastMCP Streamable HTTP with typed Pydantic input/output schemas.
-- Exposes the 8 contract tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) by delegating directly to the shared service layer — zero duplicated business logic.
-- **Confirmation invariant:** `place_order` requires a valid, unexpired `confirmation_id` generated by `preview_order` for the same user and cart state. Orders above ₹2,000 require `confirm_high_value=true` after explicit re-confirmation.
-
-### 4. Genie Agent & Middleware Stack (`agent/`)
-- Built with `create_agent` + `MCPAdapter` talking to the real `/mcp` endpoint using the user's bearer token.
-- Each turn injects:
-  1. Known user profile (city, address, diet, allergens, default budget).
-  2. A **bounded 1-line cart summary** (capping displayed items at 3 so even a 100-item cart stays compact) to avoid blind `[different_restaurant]` errors.
-  3. Remembered soft preferences from the LangGraph Postgres store.
-- **Middleware stack (`agent/middleware.py`):**
-  - `SummarizationMiddleware` — compacts long threads past 50 messages using `_build_aux_model(SUMMARY_PROVIDER, SUMMARY_MODEL)`. `stream_agent_events()` skips `SummarizationMiddleware*` node updates so kept `ToolMessage`s and summary text are not re-emitted into the chat UI.
-  - `ModelCallLimitMiddleware` & `ToolCallLimitMiddleware` — run caps of 8 model/tool calls per turn to prevent runaway loops.
-  - `CheckoutMiddleware` (`agent/checkout.py`) renders the MCP preview and keeps `place_order` stripped from the main model. On a pending preview, plain `"yes"`/`"no"` replies hit a zero-token regex fast path; natural-language replies fall back to an isolated intent classifier (`_build_aux_model(CLASSIFIER_PROVIDER, CLASSIFIER_MODEL)`) that sees **only** the raw user message (zero tool/restaurant text), fails closed to `OTHER`, suppresses `internal_classifier` chunks from streaming, and grants a one-time `place_order` authorization. Orders above ₹2,000 require a second confirmation. `HumanInTheLoopMiddleware` handles cancellation and full cart replacement.
-  - Both auxiliary models default to `LLM_PROVIDER` when unset and run non-streaming with bounded timeout/retries (`20 s`, `max_retries=1`) and provider-specific `extra_body` via `_SUMMARY_EXTRA_BODY` (e.g., `enable_thinking: false` on NVIDIA).
-  - `NormalizeToolMessagesMiddleware` — canonicalizes empty/non-string tool outputs and strips invisible Unicode characters.
-  - `PromptInjectionGuardMiddleware` — screens user messages and untrusted catalog tool outputs (`search_restaurants`, `get_menu`) via `get_injection_detector()`, supporting both the default local INT8 ONNX detector (`INJECTION_DETECTOR=onnx`, `nokkela-ai/prompt-injection-guard-base`) and the Lakera Guard v2 API (`INJECTION_DETECTOR=lakera`, filtering `prompt_attack` scores for 512 MB deployments built with `PRELOAD_ONNX=0`), using bounded SHA-256 clean-message caches so already-screened messages are not re-scanned on every LLM call.
-
-### 5. Genie Web App (`frontend/src/`)
-- Vite + React + TypeScript + Zustand + Tailwind CSS.
-- Streams tokens, tool starts/completions (with timing), and HITL interrupts over SSE from `/api/chat/stream`.
-- **Checkout in chat:** Genie displays the restaurant, dishes, quantities, total and ETA. The user can edit the cart, decline, or reply “yes” to confirm. Orders above ₹2,000 require a second “yes”.
-
-### 6. Observability & Evaluation
-- **LangSmith tracing:** `app.config._export_langsmith_env()` exports `.env` LangSmith variables into `os.environ` using `setdefault()` so explicit shell variables take precedence. Each `genie_turn` trace attaches `tags` (`[llm_provider, "message"|"resume"]`) and `metadata` (`thread_id`, `user_id`, `llm_provider`, `resume`).
-- **Evaluation:** `backend/scripts/run_evals.py` executes end-to-end ordering intents against the real DB and MCP server; `backend/tests/test_deepeval.py` (with `backend/tests/deepeval_metrics.py`) loads `intents.json` as a DeepEval 4.x `EvaluationDataset` of `Golden` cases and scores `TaskSuccess`, `SafetyConstraints`, `ConfirmationFlow`, `ToolCorrectness`, multi-turn `ConversationalFlow`, and opt-in `GEval` (`DEEPEVAL_LLM_JUDGE=1`).
+---
 
 ## Data Model
 
-Defined in [`backend/src/app/models/`](backend/src/app/models/) using SQLModel / PostgreSQL 17:
+Defined in [`backend/src/app/models/`](backend/src/app/models/) (SQLModel / PostgreSQL 17):
 
-- **`User`** (`models/user.py`): UUID primary key, `email`, `password_hash`, `address`, `city`, `lat`/`lng`, `diet` (`veg` | `jain` | `eggetarian` | `nonveg`), `allergens` (JSON list), and `default_budget`.
-- **`Restaurant`** (`models/catalog.py`): String ID (`R001`–`R120`), `name`, `city`, `cuisine`, `description` (raw catalog text, never forwarded to LLM responses), `lat`/`lng`, `rating`, `open_hours`, `is_open`, `price_band`.
-- **`Dish`** (`models/catalog.py`): String ID (`D0001`–`D3000`), `restaurant_id` FK, `name`, `veg_type` (`veg` | `egg` | `nonveg`), `jain_friendly`, `spice_level`, `allergens`, `price`, `prep_minutes`, `rating`.
-- **`CartItem`** (`models/commerce.py`): Per-user cart rows (`user_id` FK, `restaurant_id` FK, `dish_id` FK, `quantity`), enforcing one active restaurant per cart.
-- **`OrderConfirmation`** (`models/commerce.py`): Short-lived server-issued confirmation record (`confirmation_id`, `user_id`, `restaurant_id`, `cart_hash`, `total_amount`, `requires_high_value_confirm`, `expires_at`, `used_at`). `place_order` validates and consumes this atomically.
-- **`Order`**, **`OrderItem`**, **`OrderDeliveryNote`** (`models/commerce.py`): Order header (`user_id`, `restaurant_id`, `status` lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` / `CANCELLED`, `total_amount`, `eta_mins`), line-item snapshots, and delivery notes.
-- **LangGraph Persistence**: Checkpointer (`AsyncPostgresSaver`) and cross-thread preference memory (`AsyncPostgresStore`) stored in PostgreSQL.
+```py
+class User:                  # table: users
+    id: UUID                 # PK
+    email: str               # unique, normalized, indexed
+    password_hash: str
+    city: str
+    address: str
+    lat: float
+    lng: float
+    diet: DietType           # "veg" | "jain" | "eggetarian" | "nonveg"
+    allergens: list[str]     # JSON
+    default_budget: int      # default 500
+    is_eval_user: bool
+    created_at: datetime
 
-## Key Design Decisions
-- **Guardrails in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, high-value, and confirmation checks live in `services/guardrails.py`, `services/cart.py`, and `services/orders.py` so they protect both Genie and external MCP clients equally.
-- Chat edits use `add_to_cart` with `replace_dish_id` to set a quantity, remove an item, or swap dishes in one transaction. Genie previews the updated cart and uses its confirmation ID only after the user confirms.
-- **Bounded dependency resolution:** `huggingface-hub` is constrained to `<2.8.0` (only `hf_hub_download` is used) so `deepeval>=4.0` installs cleanly with zero import shims and plain `uv run pytest` works out of the box.
+class Restaurant:            # table: restaurants
+    id: str                  # PK ("R001"–"R120")
+    name: str                # indexed
+    city: str                # indexed
+    cuisine: str             # indexed
+    description: str         # raw data, omitted from MCP assistant outputs
+    lat: float
+    lng: float
+    rating: float            # 0.0–5.0
+    open_hours: str
+    is_open: bool            # indexed; closed restaurants reject orders
+    price_band: int          # 1–4
+
+class Dish:                  # table: dishes
+    id: str                  # PK ("D0001"–"D3000")
+    restaurant_id: str       # FK -> restaurants.id
+    name: str                # indexed
+    veg_type: VegType        # "veg" | "egg" | "nonveg"
+    jain_friendly: bool      # indexed
+    spice_level: int         # 0–5, indexed
+    allergens: list[str]     # JSON
+    price: int               # INR, indexed
+    prep_minutes: int
+    rating: float            # 0.0–5.0
+
+class CartItem:              # table: cart_items (UNIQUE user_id, dish_id)
+    id: UUID                 # PK
+    user_id: UUID            # FK -> users.id
+    restaurant_id: str       # FK -> restaurants.id
+    dish_id: str             # FK -> dishes.id
+    quantity: int            # 1–50
+    created_at: datetime
+
+class OrderConfirmation:     # table: order_confirmations
+    id: UUID                 # PK (confirmation_id required by place_order)
+    user_id: UUID            # FK -> users.id
+    restaurant_id: str       # FK -> restaurants.id
+    cart_hash: str           # SHA-256 of cart items; rejects stale previews
+    total_amount: int
+    requires_high_value_confirm: bool  # True when total > ₹2,000
+    expires_at: datetime
+    used_at: datetime | None # single-use; reuse raises ConflictError(confirmation_used)
+    created_at: datetime
+
+class Order:                 # table: orders
+    id: UUID                 # PK
+    user_id: UUID            # FK -> users.id
+    restaurant_id: str       # FK -> restaurants.id
+    status: OrderStatus      # PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED | CANCELLED
+    total_amount: int
+    eta_mins: int            # prep_minutes + Haversine travel time
+    cancelled_at: datetime | None
+    created_at: datetime
+
+class OrderItem:             # table: order_items
+    id: UUID                 # PK
+    order_id: UUID           # FK -> orders.id
+    dish_id: str             # FK -> dishes.id
+    dish_name: str           # snapshot at order time
+    unit_price: int          # snapshot at order time
+    quantity: int            # 1–50
+
+class OrderDeliveryNote:     # table: order_delivery_notes
+    order_id: UUID           # PK, FK -> orders.id
+    instructions: str
+```
+
+LangGraph additionally persists conversation state (`AsyncPostgresSaver`) and cross-thread user preferences (`AsyncPostgresStore`) in PostgreSQL.
+
+---
+
+## Request Lifecycle & Agent Design
+
+```mermaid
+flowchart TD
+  A["Incoming request + Authorization: Bearer JWT"] --> B["Decode JWT → user_id<br/>(order_id scoped on track/cancel)"]
+  B --> C["Canonicalize input (security.py)<br/>strip invisible Unicode · decode Base64/hex · normalize"]
+  C --> D{"SHA-256 clean cache hit?"}
+  D -->|No| E["Prompt-injection detector<br/>Lakera Guard v2 / INT8 ONNX"]
+  E -->|">= 0.5"| X["Reject / block before LLM sees it"]
+  E -->|"< 0.5"| F["Cache SHA-256 (max 512)"]
+  D -->|Yes| G["LangGraph Genie Agent"]
+  F --> G
+  G --> H["Middleware stack + 8 MCP tools + 2 memory tools"]
+  H --> I["Read-only batch? Parallelize<br/>Write tool (add_to_cart)? Serialize"]
+  I --> J["Order preview → single-use confirmation_id"]
+  J --> K["Regex (_YES/_NO) → isolated intent classifier LLM"]
+  K --> L["place_order (validates cart_hash, expiry, >₹2,000)"]
+```
+
+### Genie Agent (`backend/src/app/agent/`)
+- **Single LangGraph agent** equipped with:
+  - **8 MCP tools** (schemas cached in-memory via `_cached_mcp_tools` so `list_tools()` runs once, not per turn): `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+  - **2 memory tools** backed by `AsyncPostgresStore`: `remember_preference` and `forget_preference` (soft preferences only — never allowed to override diet or allergens).
+- **Short-term & long-term memory:** `AsyncPostgresSaver` checkpointer for per-user scoped threads (`user-{user_id}:{thread_id}`) + `AsyncPostgresStore` for cross-thread preference recall.
+- **Prompt-injection canonicalization (`security.py`):** Treats all user text and untrusted tool output (`search_restaurants`, `get_menu`) as untrusted — strips invisible Unicode/tag characters, decodes Base64/hex candidates, normalizes text, and wraps untrusted data before scanning with `LakeraPromptInjectionDetector` (prod) or `ONNX` (local).
+
+### Middleware Stack (`middleware.py`, `checkout.py`)
+1. **`SummarizationMiddleware`** — summarizes older turns using a non-streaming helper LLM when history exceeds `50` messages (keeps the last `30`).
+2. **`_CheckoutModelCallLimitMiddleware` & `_CheckoutToolCallLimitMiddleware`** — hard caps (`thread_limit=40` model calls, `50` tool calls) prevent infinite loops.
+3. **`CheckoutMiddleware`** — intercepts replies to a pending preview: checks fast regex (`_YES` / `_NO`) first, then falls back to an isolated 1-word **intent classifier LLM** (`callbacks=[]`, supports natural phrasing & Hinglish like `"haan kar do"`).
+4. **`SafeToolBatchMiddleware`** — allows **parallel execution** only for safe read-only batches (e.g. `search_restaurants`, `get_menu`), and **serializes** write/mutating calls (`add_to_cart`) to prevent race conditions.
+5. **`NormalizeToolMessagesMiddleware`** — canonicalizes tool outputs and strips invisible characters.
+6. **`PromptInjectionGuardMiddleware`** — scans uncached user and tool messages via `SHA-256` clean-hash caches (`_clean_human_hashes`, `_clean_tool_hashes`, bounded at 512 entries) so previously cleared messages are never re-scanned.
+7. **`HumanInTheLoopMiddleware`** — pauses before mutating checkout actions for explicit user confirmation.
+8. **Retries & safety on flaky networks:** Transport/timeout retries (`MCPTransportError`, `ConnectionError`, `TimeoutError`) apply **only to idempotent/read-only tools** — never `place_order`. `place_order` is protected instead by a single-use `confirmation_id` (`cart_hash`, TTL expiry, `used_at` check raising `confirmation_used`).
+9. **Per-role usage tracking (`usage.py`):** Turn-scoped `ContextVar` collector aggregates tokens, cost, and latency across `agent`, `synthesis`, `classifier`, and `summary` without breaking middleware isolation.
+
+---
+
+## Trade-offs & Limitations
+
+- **Single process for API + MCP:** Running `/mcp` inside the FastAPI app keeps deployment simple and fits a single 512 MB container, at the cost of coupling MCP scaling/restarts to the REST API.
+- **Rate-limit sensitivity on free tiers:** Main agent, confirmation classifier, and summarizer all call external LLM APIs; bursting requests on free-tier quotas (e.g., NVIDIA 40 RPM) can trigger `429` throttling.
+- **Multilingual & voice input:** No speech-to-text pipeline or full multilingual normalization yet; non-English inputs outside basic Hinglish confirmation phrases can miss the fast confirmation regex and fall back to the classifier.
+- **General-purpose injection detector:** Lakera Guard v2 (`89.7%` accuracy, `95.6%` specificity) and local INT8 ONNX (`87.5%` accuracy, `77.8%` specificity) are not domain-tuned for food ordering, so tricky benign phrases can occasionally trip false positives.
+- **Guardrails live in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, >₹2,000 re-confirmation, and confirmation-ID binding are all enforced in `services/` so they protect both Genie and any external MCP client identically.
