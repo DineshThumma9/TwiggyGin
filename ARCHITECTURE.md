@@ -192,10 +192,17 @@ flowchart TD
 
 ---
 
+## Key Design Decisions
+
+- **Guardrails live in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, >₹2,000 re-confirmation, and confirmation-ID binding are all enforced in `services/` so they protect both Genie and any external MCP client identically.
+- **Per-user isolation by construction:** Every cart, confirmation, order, and checkpointer thread (`user-{user_id}:{thread_id}`) is scoped to the authenticated `user_id` decoded from the bearer JWT.
+
 ## Trade-offs & Limitations
 
 - **Single process for API + MCP:** Running `/mcp` inside the FastAPI app keeps deployment simple and fits a single 512 MB container, at the cost of coupling MCP scaling/restarts to the REST API.
-- **Rate-limit sensitivity on free tiers:** Main agent, confirmation classifier, and summarizer all call external LLM APIs; bursting requests on free-tier quotas (e.g., NVIDIA 40 RPM) can trigger `429` throttling.
-- **Multilingual & voice input:** No speech-to-text pipeline or full multilingual normalization yet; non-English inputs outside basic Hinglish confirmation phrases can miss the fast confirmation regex and fall back to the classifier.
+- **Process-local caches (`max_size=512`):** Both `_cached_mcp_tools` and the SHA-256 clean-message caches live in memory — simple and zero-latency, but not shared across multiple workers/replicas and cleared on restart.
+- **Rate-limit sensitivity (upstream & app-level):** Main agent, confirmation classifier, and summarizer all call external LLM APIs; bursting on free-tier quotas (e.g., NVIDIA 40 RPM) triggers `429` throttling, and there is no per-user app-level rate limiter on REST/`/mcp` yet.
+- **Multilingual & voice input:** No speech-to-text pipeline or full multilingual normalization yet; non-English inputs outside basic Hinglish confirmation phrases miss the fast confirmation regex and fall back to the classifier.
 - **General-purpose injection detector:** Lakera Guard v2 (`89.7%` accuracy, `95.6%` specificity) and local INT8 ONNX (`87.5%` accuracy, `77.8%` specificity) are not domain-tuned for food ordering, so tricky benign phrases can occasionally trip false positives.
-- **Guardrails live in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, >₹2,000 re-confirmation, and confirmation-ID binding are all enforced in `services/` so they protect both Genie and any external MCP client identically.
+- **Cross-city ETA calculation:** `estimate_eta_mins` computes Haversine distance from the user's saved profile `lat`/`lng`; ordering from a restaurant in a different city than the saved address produces inflated travel times (~2,000 min).
+- **Order tracking is pull-based (G3 partial):** Order lifecycle transitions are simulated, and status is checked via `track_order` / REST polling rather than pushed live into the chat over SSE/WebSocket.
