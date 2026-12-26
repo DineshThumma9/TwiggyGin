@@ -10,6 +10,7 @@ from app.agent import events as events_module
 from app.agent import middleware as middleware_module
 from app.agent import models as models_module
 from app.agent import prompts as prompts_module
+from app.agent import usage as usage_module
 from app.config import settings
 from app.models import DietType, User
 
@@ -139,7 +140,7 @@ def test_extract_usage_reads_tokens_cost_and_fallback_metadata():
         },
         response_metadata={"cost": 0.0025},
     )
-    assert agent_module._extract_usage(msg) == {
+    assert usage_module.extract_usage(msg) == {
         "input_tokens": 100,
         "output_tokens": 40,
         "total_tokens": 140,
@@ -158,7 +159,7 @@ def test_extract_usage_reads_tokens_cost_and_fallback_metadata():
             }
         },
     )
-    assert agent_module._extract_usage(nvidia) == {
+    assert usage_module.extract_usage(nvidia) == {
         "input_tokens": 21,
         "output_tokens": 32,
         "total_tokens": 53,
@@ -176,7 +177,7 @@ def test_extract_usage_reads_tokens_cost_and_fallback_metadata():
             }
         },
     )
-    assert agent_module._extract_usage(fallback) == {
+    assert usage_module.extract_usage(fallback) == {
         "input_tokens": 7,
         "output_tokens": 3,
         "total_tokens": 10,
@@ -184,8 +185,30 @@ def test_extract_usage_reads_tokens_cost_and_fallback_metadata():
         "cost_usd": 0.0005,
     }
 
+    guarded = SimpleNamespace(
+        usage_metadata={
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "total_tokens": 15,
+            "reasoning_tokens": 0,
+            "cost": True,
+        },
+        response_metadata={
+            "cost": -1.0,
+            "completion_tokens_details": {"reasoning_tokens": 29},
+            "usage": {"cost_details": {"upstream_inference_cost": 0.004, "total": 0.007}},
+        },
+    )
+    assert usage_module.extract_usage(guarded) == {
+        "input_tokens": 10,
+        "output_tokens": 5,
+        "total_tokens": 15,
+        "reasoning_tokens": 29,
+        "cost_usd": 0.007,
+    }
 
-def test_sum_usage_uses_provider_cost_or_configured_rates(monkeypatch):
+
+def test_summarize_usage_uses_provider_cost_or_configured_rates(monkeypatch):
     monkeypatch.setattr(settings, "llm_input_cost_per_million", 2.0)
     monkeypatch.setattr(settings, "llm_output_cost_per_million", 4.0)
     records = {
@@ -195,21 +218,36 @@ def test_sum_usage_uses_provider_cost_or_configured_rates(monkeypatch):
             "total_tokens": 2_000_000,
             "reasoning_tokens": 0,
             "cost_usd": 0.5,
+            "latency_ms": 120.4,
         },
-        "rate-fallback": {
+        "synthesis": {
             "input_tokens": 500_000,
             "output_tokens": 0,
             "total_tokens": 500_000,
             "reasoning_tokens": 0,
+            "latency_ms": 30.2,
         },
     }
-    assert agent_module._sum_usage(records) == {
-        "input_tokens": 1_500_000,
-        "output_tokens": 1_000_000,
-        "total_tokens": 2_500_000,
-        "reasoning_tokens": 0,
-        "cost_usd": 1.5,
-    }
+    aux_records = [
+        {
+            "role": "summary",
+            "input_tokens": 100,
+            "output_tokens": 50,
+            "total_tokens": 150,
+            "reasoning_tokens": 0,
+            "cost_usd": 0.01,
+            "latency_ms": 45.0,
+        }
+    ]
+    summary = usage_module.summarize_usage(records, aux_records)
+    assert summary["input_tokens"] == 1_500_100
+    assert summary["output_tokens"] == 1_000_050
+    assert summary["total_tokens"] == 2_500_150
+    assert summary["reasoning_tokens"] == 0
+    assert summary["cost_usd"] == 1.51
+    assert set(summary["breakdown"].keys()) == {"agent", "synthesis", "summary"}
+    assert summary["breakdown"]["summary"]["calls"] == 1
+    assert summary["breakdown"]["summary"]["latency_ms"] == 45.0
 
 
 def test_summarize_tool_detail_normalizes_and_truncates():
@@ -317,7 +355,7 @@ async def test_stream_agent_events_emits_tokens_tools_and_interrupt(monkeypatch)
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(token: str, checkpointer=None, store=None, user=None, aux_records=None):
         captured["token"] = token
         captured["checkpointer"] = checkpointer
         captured["store"] = store
@@ -384,7 +422,7 @@ async def test_stream_agent_events_resumes_with_command_for_decisions(monkeypatc
             yield ("messages", (AIMessageChunk(content="Order placed."), {}))
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         captured["checkpointer"] = checkpointer
         captured["store"] = store
         captured["user"] = user
@@ -646,7 +684,7 @@ async def test_stream_agent_events_triggers_fallback_synthesis_on_planning_endin
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -717,7 +755,7 @@ async def test_stream_agent_events_deduplicates_usage_without_msg_id(monkeypatch
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -845,7 +883,7 @@ async def test_stream_agent_events_suppresses_limit_error_and_persists_synthesis
             return AIMessage(content="I checked nearby restaurants but could not find dosa.")
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -899,7 +937,7 @@ async def test_stream_agent_events_triggers_synthesis_for_for_you_planning_cutof
             return AIMessage(content="Here are the South Indian options I found.")
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -949,7 +987,7 @@ async def test_stream_agent_events_ignores_non_model_node_message_chunks(monkeyp
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -1018,7 +1056,7 @@ async def test_stream_agent_events_forwards_confirmed_once_and_loads_active_user
             return AIMessage(content="Final answer.")
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     @asynccontextmanager
@@ -1122,7 +1160,7 @@ async def test_stream_agent_events_deduplicates_usage_with_mismatched_msg_ids(mo
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -1185,7 +1223,7 @@ async def test_stream_agent_events_ignores_summarization_middleware_updates(monk
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(_token: str, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
@@ -1206,3 +1244,349 @@ async def test_stream_agent_events_ignores_summarization_middleware_updates(monk
     assert tool_ends == ["add_to_cart"]
     assert "Summary of prior turns" not in tokens
     assert "Added to cart." in tokens
+
+
+async def test_build_aux_model_attaches_summary_callback_via_with_config(monkeypatch):
+    from uuid import uuid4
+
+    from langchain.agents.middleware import SummarizationMiddleware
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
+    fake_llm = GenericFakeChatModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="Summary text",
+                    usage_metadata={"input_tokens": 40, "output_tokens": 10, "total_tokens": 50},
+                ),
+                AIMessage(
+                    content="Middleware summary",
+                    usage_metadata={"input_tokens": 30, "output_tokens": 15, "total_tokens": 45},
+                ),
+            ]
+        )
+    )
+    monkeypatch.setattr(middleware_module, "_get_model", lambda *_a, **_kw: fake_llm)
+
+    bucket: list[dict] = []
+    summary_model = middleware_module._build_aux_model(
+        None, None, role="summary", aux_records=bucket
+    )
+    # Invoke with explicit callbacks in config (mirroring SummarizationMiddleware)
+    # — would raise TypeError if callbacks had been passed via bind().
+    result = await summary_model.ainvoke(
+        [HumanMessage(content="summarize")],
+        config={"callbacks": []},
+    )
+    assert result.content == "Summary text"
+    assert len(bucket) == 1
+    assert bucket[0]["role"] == "summary"
+    assert bucket[0]["input_tokens"] == 40
+    assert bucket[0]["output_tokens"] == 10
+    assert bucket[0]["total_tokens"] == 50
+    assert bucket[0]["latency_ms"] >= 0
+
+    # Run the wrapped model through SummarizationMiddleware itself.
+    summarizer = SummarizationMiddleware(
+        trigger=("messages", 2),
+        keep=("messages", 1),
+        model=summary_model,
+    )
+    mw_summary = await summarizer._acreate_summary(
+        [HumanMessage(content="hi"), AIMessage(content="hello")]
+    )
+    assert mw_summary == "Middleware summary"
+    assert len(bucket) == 2
+    assert bucket[1]["role"] == "summary"
+    assert bucket[1]["input_tokens"] == 30
+    assert bucket[1]["output_tokens"] == 15
+    assert bucket[1]["total_tokens"] == 45
+    assert bucket[1]["latency_ms"] >= 0
+
+    # Also verify llm_output fallback when gen.message has empty metadata.
+    llm_out_bucket: list[dict] = []
+    cb = usage_module.RoleUsageCallback("summary", llm_out_bucket)
+    run_id = uuid4()
+    cb.on_chat_model_start({}, [[HumanMessage(content="s")]], run_id=run_id)
+    cb.on_llm_end(
+        LLMResult(
+            generations=[[ChatGeneration(message=AIMessage(content="ok"))]],
+            llm_output={
+                "token_usage": {
+                    "prompt_tokens": 100,
+                    "completion_tokens": 25,
+                    "total_tokens": 125,
+                }
+            },
+        ),
+        run_id=run_id,
+    )
+    assert len(llm_out_bucket) == 1
+    assert llm_out_bucket[0]["input_tokens"] == 100
+    assert llm_out_bucket[0]["output_tokens"] == 25
+    assert llm_out_bucket[0]["total_tokens"] == 125
+    assert llm_out_bucket[0]["latency_ms"] >= 0
+
+    # Verify llm_output cost is merged even when tokens are already on the message
+    # and message.response_metadata carries a partial token_usage dict.
+    merged_cost_bucket: list[dict] = []
+    cost_cb = usage_module.RoleUsageCallback("summary", merged_cost_bucket)
+    cost_run_id = uuid4()
+    cost_cb.on_chat_model_start({}, [[HumanMessage(content="s")]], run_id=cost_run_id)
+    cost_cb.on_llm_end(
+        LLMResult(
+            generations=[
+                [
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="ok",
+                            usage_metadata={
+                                "input_tokens": 20,
+                                "output_tokens": 5,
+                                "total_tokens": 25,
+                            },
+                            response_metadata={"token_usage": {"prompt_tokens": 20}},
+                        )
+                    )
+                ]
+            ],
+            llm_output={"token_usage": {"cost": 0.0042}},
+        ),
+        run_id=cost_run_id,
+    )
+    assert merged_cost_bucket[0]["total_tokens"] == 25
+    assert merged_cost_bucket[0]["cost_usd"] == 0.0042
+
+    # Auxiliary roles without provider cost should not be billed at main model rates.
+    unpriced = usage_module.summarize_usage({}, llm_out_bucket)
+    assert unpriced["cost_usd"] == 0.0
+    assert unpriced["breakdown"]["summary"]["cost_usd"] == 0.0
+
+    # Errors/timeouts should still record a call and measured latency.
+    err_bucket: list[dict] = []
+    err_cb = usage_module.RoleUsageCallback("summary", err_bucket)
+    err_run_id = uuid4()
+    err_cb.on_chat_model_start({}, [[HumanMessage(content="s")]], run_id=err_run_id)
+    err_cb.on_llm_error(TimeoutError("timed out"), run_id=err_run_id)
+    assert len(err_bucket) == 1
+    assert err_bucket[0]["role"] == "summary"
+    assert err_bucket[0]["total_tokens"] == 0
+    assert err_bucket[0]["latency_ms"] >= 0
+
+
+async def test_stream_agent_events_preserves_aux_usage_across_heartbeat(monkeypatch):
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+
+    from app.agent.checkout import CheckoutMiddleware
+    from app.routers.chat import _stream_with_heartbeat
+
+    fake_classifier = GenericFakeChatModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="OTHER",
+                    usage_metadata={"input_tokens": 5, "output_tokens": 1, "total_tokens": 6},
+                )
+            ]
+        )
+    )
+    monkeypatch.setattr(middleware_module, "_get_model", lambda *_a, **_kw: fake_classifier)
+
+    class FakeAgent:
+        def __init__(self, mw: CheckoutMiddleware):
+            self._mw = mw
+
+        async def astream(self, _input, **_kwargs):
+            preview_msg = AIMessage(
+                content="Ready?",
+                response_metadata={"checkout": {"restaurant_id": "r1", "total": 200}},
+            )
+            req = SimpleNamespace(
+                state={"messages": [preview_msg, HumanMessage(content="hmm maybe")]},
+                tools=[],
+                override=lambda **_kw: None,
+            )
+
+            async def _handler(_r):
+                return SimpleNamespace(result=[AIMessage(content="Hi")])
+
+            await self._mw.awrap_model_call(req, _handler)
+            yield (
+                "messages",
+                (
+                    AIMessageChunk(
+                        content="Hi",
+                        usage_metadata={"input_tokens": 10, "output_tokens": 2, "total_tokens": 12},
+                    ),
+                    {"langgraph_node": "model"},
+                ),
+            )
+
+    @asynccontextmanager
+    async def fake_compiled_agent(
+        _token: str, checkpointer=None, store=None, user=None, aux_records=None
+    ):
+        assert aux_records is not None
+        classifier_llm = middleware_module._build_aux_model(
+            None, None, role="classifier", aux_records=aux_records
+        )
+        mw = CheckoutMiddleware(user=user, classifier_model=classifier_llm)
+        yield FakeAgent(mw)
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-hb")
+
+    events = [
+        item
+        async for item in _stream_with_heartbeat(
+            agent_module.stream_agent_events(
+                token="tok-hb",
+                scoped_thread_id="user-hb:t-hb",
+                public_thread_id="t-hb",
+                message="hmm maybe",
+            ),
+            interval=15.0,
+        )
+    ]
+    assert events[-1][0] == "done"
+    breakdown = events[-1][1]["usage"]["breakdown"]
+    assert "classifier" in breakdown
+    assert breakdown["classifier"]["total_tokens"] == 6
+    assert breakdown["classifier"]["latency_ms"] >= 0
+    assert "latency_ms" not in breakdown["agent"]
+
+
+def test_record_usage_keeps_synthesis_latency_without_usage_metadata():
+    records: dict[str, dict] = {}
+    agent_module._record_usage(records, AIMessage(content="fallback"), "synthesis", latency_ms=88.5)
+    summary = usage_module.summarize_usage(records, [])
+    assert summary["breakdown"]["synthesis"]["calls"] == 1
+    assert summary["breakdown"]["synthesis"]["total_tokens"] == 0
+    assert summary["breakdown"]["synthesis"]["latency_ms"] == 88.5
+
+
+async def test_stream_agent_events_records_failed_synthesis(monkeypatch):
+    class EmptyAgent:
+        async def astream(self, _input, **_kwargs):
+            if False:
+                yield None
+
+        async def aget_state(self, _config):
+            return SimpleNamespace(values={"messages": [HumanMessage(content="hi")]})
+
+    class FailingModel:
+        def with_retry(self, **_kwargs):
+            return self
+
+        async def ainvoke(self, _messages):
+            raise TimeoutError("synthesis timed out")
+
+    @asynccontextmanager
+    async def fake_compiled_agent(
+        _token: str, checkpointer=None, store=None, user=None, aux_records=None
+    ):
+        yield EmptyAgent()
+
+    monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
+    monkeypatch.setattr(agent_module, "decode_access_token", lambda _tok: "user-fs")
+    monkeypatch.setattr(agent_module, "_get_model", lambda *_a, **_kw: FailingModel())
+
+    events = [
+        event
+        async for event in agent_module.stream_agent_events(
+            token="tok-fs",
+            scoped_thread_id="user-fs:t-fs",
+            public_thread_id="t-fs",
+            message="hi",
+        )
+    ]
+    assert events[-1][0] == "done"
+    synth = events[-1][1]["usage"]["breakdown"]["synthesis"]
+    assert synth["calls"] == 1
+    assert synth["total_tokens"] == 0
+    assert synth["latency_ms"] >= 0
+
+
+def test_run_evals_aggregate_usage_handles_none_and_breakdown():
+    from scripts.run_evals import _aggregate_usage
+
+    agg = _aggregate_usage(
+        [
+            {"usage": None},
+            {},
+            {
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                    "total_tokens": 15,
+                    "reasoning_tokens": 2,
+                    "cost_usd": 0.001,
+                    "breakdown": {
+                        "agent": {
+                            "calls": 1,
+                            "input_tokens": 10,
+                            "output_tokens": 5,
+                            "total_tokens": 15,
+                            "reasoning_tokens": 2,
+                            "cost_usd": 0.001,
+                        }
+                    },
+                }
+            },
+        ]
+    )
+    assert agg["total_tokens"] == 15
+    assert agg["cost_usd"] == 0.001
+    assert agg["breakdown"]["agent"]["calls"] == 1
+
+
+def test_merge_usage_breakdown():
+    target: dict[str, dict] = {}
+    usage_module.merge_usage_breakdown(
+        target,
+        {
+            "agent": {
+                "calls": 1,
+                "input_tokens": 100,
+                "output_tokens": 50,
+                "total_tokens": 150,
+                "reasoning_tokens": 10,
+                "cost_usd": 0.001,
+                "latency_ms": 200.0,
+            }
+        },
+    )
+    usage_module.merge_usage_breakdown(
+        target,
+        {
+            "agent": {
+                "calls": 2,
+                "input_tokens": 50,
+                "output_tokens": 25,
+                "total_tokens": 75,
+                "reasoning_tokens": 5,
+                "cost_usd": 0.0005,
+                "latency_ms": 100.4,
+            },
+            "summary": {
+                "calls": 1,
+                "input_tokens": 20,
+                "output_tokens": 10,
+                "total_tokens": 30,
+                "reasoning_tokens": 0,
+                "cost_usd": 0.0002,
+                "latency_ms": 40.0,
+            },
+        },
+    )
+    assert target["agent"] == {
+        "calls": 3,
+        "input_tokens": 150,
+        "output_tokens": 75,
+        "total_tokens": 225,
+        "reasoning_tokens": 15,
+        "cost_usd": 0.0015,
+        "latency_ms": 300.4,
+    }
+    assert target["summary"]["calls"] == 1

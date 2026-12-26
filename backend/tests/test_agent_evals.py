@@ -160,7 +160,7 @@ async def test_agent_multi_turn_reject_edit_skips_order_placement(monkeypatch):
             )
 
     @asynccontextmanager
-    async def fake_compiled_agent(token, checkpointer=None, store=None, user=None):
+    async def fake_compiled_agent(token, checkpointer=None, store=None, user=None, aux_records=None):
         yield FakeAgent()
 
     monkeypatch.setattr(agent_module, "compiled_agent", fake_compiled_agent)
