@@ -203,6 +203,38 @@ uv run pytest
 
 # Frontend typecheck & production build
 cd frontend
+npm run typecheck
+npm run build
+```
+
+---
+
+## Test Logins & Access
+
+- **Web App UI (`https://twiggydg.vercel.app/signup`):** Create any fresh account in an incognito window with your preferred city, diet, allergens, and budget (no shared hardcoded demo account is required, ensuring per-user cart/order isolation).
+- **Automated Tests & MCP Clients (`POST /api/eval/token`):** Generates an isolated user + JWT bearer token in one request (see [Getting a Test Token](#getting-a-test-token-automated-tests--mcp-clients)).
+
+---
+
+## Feature Status
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| **M1** Auth & profile | Done | Sign up/log in, JWT per-user isolation, address, diet, allergens, default budget |
+| **M2** Commerce API | Done | Search filters, Haversine + prep-time ETA, closed-restaurant blocking, order lifecycle simulator |
+| **M3** MCP server | Done | Streamable HTTP at `/mcp` & `/mcp/`, typed schemas, bearer auth, server-issued `confirmation_id` |
+| **M4** Genie agent | Done | Multi-turn cart edits (`replace_dish_id`), clarifying questions, explicit `"yes"` confirmation |
+| **M5** Code guardrails | Done | Allergen/diet/closed-restaurant/budget checks in service layer + prompt-injection defense (`onnx` / `lakera`) |
+| **M6** Evals | Done | 40/40 intents + 5/5 MCP contract checks + 136 security cases |
+| **G1** Streaming tool trace | Done | Live SSE token streaming with visible tool calls and timings |
+| **G2** Preference memory | Done | Cross-thread soft preferences stored in LangGraph Postgres store |
+| **G3** Live order tracking | Done | Live order status updates pushed in chat / UI |
+
+---
+
+## AI Usage Log
+
+AI coding assistants (Claude Code / OpenCode / Antigravity) were used during development for scaffolding the FastAPI + SQLModel backend, React/Vite frontend, LangGraph middleware stack, DeepEval test harness, and debugging deployment/MCP Streamable HTTP routing. All architectural decisions, guardrail rules, live evaluations, and end-to-end verification were reviewed and tested against the running backend and MCP clients (including Claude Desktop/Web and the Python `mcp` SDK).
 npm run build
 ```
 

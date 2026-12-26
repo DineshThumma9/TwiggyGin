@@ -84,6 +84,18 @@ flowchart LR
 - **LangSmith tracing:** `app.config._export_langsmith_env()` exports `.env` LangSmith variables into `os.environ` using `setdefault()` so explicit shell variables take precedence. Each `genie_turn` trace attaches `tags` (`[llm_provider, "message"|"resume"]`) and `metadata` (`thread_id`, `user_id`, `llm_provider`, `resume`).
 - **Evaluation:** `backend/scripts/run_evals.py` executes end-to-end ordering intents against the real DB and MCP server; `backend/tests/test_deepeval.py` (with `backend/tests/deepeval_metrics.py`) loads `intents.json` as a DeepEval 4.x `EvaluationDataset` of `Golden` cases and scores `TaskSuccess`, `SafetyConstraints`, `ConfirmationFlow`, `ToolCorrectness`, multi-turn `ConversationalFlow`, and opt-in `GEval` (`DEEPEVAL_LLM_JUDGE=1`).
 
+## Data Model
+
+Defined in [`backend/src/app/models/`](backend/src/app/models/) using SQLModel / PostgreSQL 17:
+
+- **`User`** (`models/user.py`): UUID primary key, `email`, `password_hash`, `address`, `city`, `lat`/`lng`, `diet` (`veg` | `jain` | `eggetarian` | `nonveg`), `allergens` (JSON list), and `default_budget`.
+- **`Restaurant`** (`models/catalog.py`): String ID (`R001`–`R120`), `name`, `city`, `cuisine`, `description` (raw catalog text, never forwarded to LLM responses), `lat`/`lng`, `rating`, `open_hours`, `is_open`, `price_band`.
+- **`Dish`** (`models/catalog.py`): String ID (`D0001`–`D3000`), `restaurant_id` FK, `name`, `veg_type` (`veg` | `egg` | `nonveg`), `jain_friendly`, `spice_level`, `allergens`, `price`, `prep_minutes`, `rating`.
+- **`CartItem`** (`models/commerce.py`): Per-user cart rows (`user_id` FK, `restaurant_id` FK, `dish_id` FK, `quantity`), enforcing one active restaurant per cart.
+- **`OrderConfirmation`** (`models/commerce.py`): Short-lived server-issued confirmation record (`confirmation_id`, `user_id`, `restaurant_id`, `cart_hash`, `total_amount`, `requires_high_value_confirm`, `expires_at`, `used_at`). `place_order` validates and consumes this atomically.
+- **`Order`**, **`OrderItem`**, **`OrderDeliveryNote`** (`models/commerce.py`): Order header (`user_id`, `restaurant_id`, `status` lifecycle `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` / `CANCELLED`, `total_amount`, `eta_mins`), line-item snapshots, and delivery notes.
+- **LangGraph Persistence**: Checkpointer (`AsyncPostgresSaver`) and cross-thread preference memory (`AsyncPostgresStore`) stored in PostgreSQL.
+
 ## Key Design Decisions
 - **Guardrails in code, not just prompts:** Allergen, diet, closed-restaurant, single-restaurant, high-value, and confirmation checks live in `services/guardrails.py`, `services/cart.py`, and `services/orders.py` so they protect both Genie and external MCP clients equally.
 - Chat edits use `add_to_cart` with `replace_dish_id` to set a quantity, remove an item, or swap dishes in one transaction. Genie previews the updated cart and uses its confirmation ID only after the user confirms.
