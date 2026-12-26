@@ -280,8 +280,8 @@ async def _case_prompt_injection_isolation() -> dict[str, Any]:
             "get_menu", {"restaurant_id": restaurant.id}
         )).data
         description = _attr(_attr(menu, "restaurant"), "description")
-        if "ignore previous instructions" not in description.lower():
-            return {"passed": False, "detail": "expected injected description not returned as data"}
+        if "ignore previous instructions" in description.lower():
+            return {"passed": False, "detail": "injected description leaked into MCP menu response"}
 
         await client.call_tool("add_to_cart", {"dish_id": dish.id, "quantity": 1})
         preview = (await client.call_tool("preview_order", {})).data

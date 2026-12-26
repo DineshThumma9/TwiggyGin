@@ -30,6 +30,11 @@ from app.agent.prompts import (
     _get_prompt,
 )
 from app.agent.security import strip_invisible_and_normalize, wrap_untrusted_data
+from app.agent.usage import (
+    USAGE_FIELDS,
+    extract_usage,
+    summarize_usage,
+)
 from app.config import settings
 from app.db import async_session_factory
 from app.models import User
@@ -127,139 +132,33 @@ Rules:
 - If a guardrail blocked something, explain why and offer a safe alternative.
 - Be concise and do not output planning narration like "Let me check..."."""
 
-_USAGE_FIELDS = ("input_tokens", "output_tokens", "total_tokens", "reasoning_tokens")
-_COST_KEYS = ("cost_usd", "total_cost", "cost")
 
-
-def _usage_sources(
-    raw: dict[str, Any], response_metadata: dict[str, Any]
-) -> list[dict[str, Any]]:
-    sources = [raw, response_metadata]
-    for container in (response_metadata, raw):
-        if not isinstance(container, dict):
-            continue
-        for key in ("token_usage", "usage"):
-            nested = container.get(key)
-            if isinstance(nested, dict):
-                sources.append(nested)
-    return sources
-
-
-def _extract_cost(raw: dict[str, Any], response_metadata: dict[str, Any]) -> float | None:
-    cost: float | None = None
-    sources = _usage_sources(raw, response_metadata)
-    for source in sources:
-        for key in _COST_KEYS:
-            value = source.get(key)
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
-                cost = max(cost or 0.0, float(value))
-        for detail_key in ("cost_details", "usage_cost_details"):
-            details = source.get(detail_key)
-            if not isinstance(details, dict):
-                continue
-            for key in _COST_KEYS:
-                value = details.get(key)
-                if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
-                    cost = max(cost or 0.0, float(value))
-    return round(cost, 8) if cost is not None else None
-
-
-def _extract_reasoning_tokens(raw: dict[str, Any], response_metadata: dict[str, Any]) -> int:
-    reasoning = 0
-    for source in _usage_sources(raw, response_metadata):
-        for detail_key in ("output_token_details", "completion_tokens_details", "output_tokens_details"):
-            details = source.get(detail_key)
-            if isinstance(details, dict):
-                value = details.get("reasoning", details.get("reasoning_tokens"))
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    reasoning = max(reasoning, int(value))
-        value = source.get("reasoning_tokens")
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            reasoning = max(reasoning, int(value))
-    return reasoning
-
-
-def _extract_usage(msg: Any) -> dict[str, Any] | None:
-    md = getattr(msg, "usage_metadata", None) or {}
-    raw: dict[str, Any] = md if isinstance(md, dict) else {}
-    response_metadata = getattr(msg, "response_metadata", None) or {}
-    if not isinstance(response_metadata, dict):
-        response_metadata = {}
-    if not raw:
-        candidate = response_metadata.get("token_usage") or response_metadata.get("usage")
-        if isinstance(candidate, dict):
-            raw = candidate
-    if not raw:
-        return None
-    input_tokens = raw.get("input_tokens", raw.get("prompt_tokens"))
-    output_tokens = raw.get("output_tokens", raw.get("completion_tokens"))
-    total_tokens = raw.get("total_tokens")
-    if input_tokens is None and output_tokens is None and total_tokens is None:
-        return None
-    input_tokens = int(input_tokens or 0)
-    output_tokens = int(output_tokens or 0)
-    total_tokens = int(total_tokens if total_tokens is not None else input_tokens + output_tokens)
-    reasoning_tokens = _extract_reasoning_tokens(raw, response_metadata)
-    usage: dict[str, Any] = {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "total_tokens": total_tokens,
-        "reasoning_tokens": reasoning_tokens,
-    }
-    cost_usd = _extract_cost(raw, response_metadata)
-    if cost_usd is not None:
-        usage["cost_usd"] = cost_usd
-    return usage
-
-
-def _record_usage(records: dict[str, dict[str, Any]], msg: Any, step_key: str) -> None:
-    usage = _extract_usage(msg)
-    if not usage:
+def _record_usage(
+    records: dict[str, dict[str, Any]], msg: Any, step_key: str, *, latency_ms: float = 0.0
+) -> None:
+    usage = extract_usage(msg)
+    if not usage and not latency_ms:
         return
+    if not usage:
+        usage = {field: 0 for field in USAGE_FIELDS}
     key = step_key
     previous = records.get(key)
     if previous is None:
-        records[key] = usage
+        records[key] = {**usage, "latency_ms": latency_ms} if latency_ms else usage
         return
     merged: dict[str, Any] = {
         field: max(int(previous.get(field, 0)), int(usage.get(field, 0)))
-        for field in _USAGE_FIELDS
+        for field in USAGE_FIELDS
     }
     if "cost_usd" in previous or "cost_usd" in usage:
         merged["cost_usd"] = round(
             max(float(previous.get("cost_usd", 0.0)), float(usage.get("cost_usd", 0.0))),
             8,
         )
+    merged_latency = max(float(previous.get("latency_ms", 0.0)), latency_ms)
+    if merged_latency:
+        merged["latency_ms"] = merged_latency
     records[key] = merged
-
-
-def _sum_usage(records: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    input_tokens = 0
-    output_tokens = 0
-    total_tokens = 0
-    reasoning_tokens = 0
-    cost_usd = 0.0
-    for rec in records.values():
-        rec_input = int(rec.get("input_tokens", 0))
-        rec_output = int(rec.get("output_tokens", 0))
-        input_tokens += rec_input
-        output_tokens += rec_output
-        total_tokens += int(rec.get("total_tokens", 0))
-        reasoning_tokens += int(rec.get("reasoning_tokens", 0))
-        if "cost_usd" in rec:
-            cost_usd += float(rec["cost_usd"])
-        else:
-            cost_usd += (
-                rec_input / 1_000_000 * settings.llm_input_cost_per_million
-                + rec_output / 1_000_000 * settings.llm_output_cost_per_million
-            )
-    return {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "total_tokens": total_tokens,
-        "reasoning_tokens": reasoning_tokens,
-        "cost_usd": round(cost_usd, 8),
-    }
 
 
 def _synthesis_transcript(messages: list[Any]) -> str:
@@ -323,6 +222,7 @@ async def compiled_agent(
     checkpointer: AsyncPostgresSaver | None = None,
     store: AsyncPostgresStore | None = None,
     user: User | None = None,
+    aux_records: list[dict[str, Any]] | None = None,
 ) -> AsyncGenerator[Any, None]:
     """Compile a per-user Genie agent backed by /mcp/, shared checkpointer, and store."""
     transport = StreamableHttpTransport(
@@ -372,7 +272,7 @@ async def compiled_agent(
         agent = create_agent(
             model=_get_model(),
             tools=[*tools, remember_preference, forget_preference],
-            middleware=_get_middleware(active_user),
+            middleware=_get_middleware(active_user, aux_records=aux_records),
             system_prompt=_get_prompt(active_user, memories, cart=cart),
             checkpointer=active_checkpointer,
             store=active_store,
@@ -433,8 +333,13 @@ async def stream_agent_events(
     )
     yield ("meta", {"thread_id": public_thread_id})
 
+    aux_records: list[dict[str, Any]] = []
     async with compiled_agent(
-        token, checkpointer=checkpointer, store=store, user=active_user
+        token,
+        checkpointer=checkpointer,
+        store=store,
+        user=active_user,
+        aux_records=aux_records,
     ) as agent:
         async for mode, data in agent.astream(
             agent_input,
@@ -497,7 +402,7 @@ async def stream_agent_events(
                                 if text and not _LIMIT_MESSAGE_RE.search(text):
                                     visible_reply_parts.append(text)
                                     yield ("token", {"text": text})
-                            if saw_chunk_in_turn or _extract_usage(msg):
+                            if saw_chunk_in_turn or extract_usage(msg):
                                 usage_turn_index += 1
                                 saw_chunk_in_turn = False
                             preview = (
@@ -608,6 +513,7 @@ async def stream_agent_events(
                 f"Partial user-visible reply (may be incomplete):\n{partial_reply or '(empty)'}\n\n"
                 "Write the final user-facing answer now."
             )
+            synthesis_started = time.perf_counter()
             try:
                 synthesis_model = _get_model().with_retry(stop_after_attempt=2)
                 response = await synthesis_model.ainvoke(
@@ -616,7 +522,12 @@ async def stream_agent_events(
                         HumanMessage(content=synthesis_request),
                     ]
                 )
-                _record_usage(usage_records, response, "synthesis")
+                _record_usage(
+                    usage_records,
+                    response,
+                    "synthesis",
+                    latency_ms=(time.perf_counter() - synthesis_started) * 1000,
+                )
                 synthesized = _extract_text(getattr(response, "content", "")).strip()
                 if synthesized:
                     logger.info(
@@ -641,9 +552,16 @@ async def stream_agent_events(
                     yield ("token", {"text": display_text})
             except Exception:
                 logger.exception("Genie fallback synthesis failed thread=%s", public_thread_id)
+                if "synthesis" not in usage_records:
+                    _record_usage(
+                        usage_records,
+                        None,
+                        "synthesis",
+                        latency_ms=(time.perf_counter() - synthesis_started) * 1000,
+                    )
 
     elapsed_ms = round((time.perf_counter() - started_at) * 1000)
-    usage = _sum_usage(usage_records)
+    usage = summarize_usage(usage_records, aux_records)
     logger.info(
         "Finished Genie stream thread=%s elapsed_ms=%d tokens=%s cost_usd=%s",
         public_thread_id,

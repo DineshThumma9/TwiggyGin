@@ -31,6 +31,7 @@ from app.agent.security import (
     strip_invisible_and_normalize,
     wrap_untrusted_data,
 )
+from app.agent.usage import RoleUsageCallback
 from app.config import settings
 from app.models import User
 
@@ -397,7 +398,13 @@ _SUMMARY_EXTRA_BODY: dict[str, dict[str, Any]] = {
 }
 
 
-def _build_aux_model(provider_override: str | None, model_override: str | None) -> Any:
+def _build_aux_model(
+    provider_override: str | None,
+    model_override: str | None,
+    *,
+    role: str | None = None,
+    aux_records: list[dict[str, Any]] | None = None,
+) -> Any:
     """Build a non-streaming helper LLM; defaults to the main llm_provider when unset."""
     provider = (provider_override or settings.llm_provider).lower()
     model_name = model_override or _DEFAULT_SUMMARY_MODELS.get(provider)
@@ -426,12 +433,27 @@ def _build_aux_model(provider_override: str | None, model_override: str | None) 
             bind_kwargs["timeout"] = 20.0
         if bind_kwargs:
             model = model.bind(**bind_kwargs)
+    if role is not None and aux_records is not None and hasattr(model, "with_config"):
+        model = model.with_config(callbacks=[RoleUsageCallback(role, aux_records)])
     return model
 
 
-def _get_middleware(user: User | None = None) -> list[Any]:
-    summary_llm = _build_aux_model(settings.summary_provider, settings.summary_model)
-    classifier_llm = _build_aux_model(settings.classifier_provider, settings.classifier_model)
+def _get_middleware(
+    user: User | None = None,
+    aux_records: list[dict[str, Any]] | None = None,
+) -> list[Any]:
+    summary_llm = _build_aux_model(
+        settings.summary_provider,
+        settings.summary_model,
+        role="summary",
+        aux_records=aux_records,
+    )
+    classifier_llm = _build_aux_model(
+        settings.classifier_provider,
+        settings.classifier_model,
+        role="classifier",
+        aux_records=aux_records,
+    )
     return [
         SummarizationMiddleware(
             trigger=("messages", 50),

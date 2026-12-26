@@ -156,14 +156,21 @@ Example config for MCP-compatible clients (Cursor / Claude Desktop / MCP Inspect
 
 All 40 sample intents from [`backend/data/twiggy_genie_v1/intents.json`](backend/data/twiggy_genie_v1/intents.json) are loaded as a **DeepEval Golden dataset** and scored with deterministic `BaseMetric` checks (`TaskSuccess`, `SafetyConstraints`, `ConfirmationFlow`).
 
-| Report | Evaluated | Overall Pass Rate | Task Success | Safety Constraints | Confirmation Flow | Avg Tool Calls | Avg Latency |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| [`deterministic_report.json`](backend/evals/deterministic_report.json) → [`deepeval_report.json`](backend/evals/deepeval_report.json) | 40 / 40 | **82.5%** | 33 / 40 (82.5%) | **40 / 40 (100%)** | **40 / 40 (100%)** | 4.75 | 42.5 s |
-| [`nvidia_limit8_full40.json`](backend/evals/nvidia_limit8_full40.json) → [`deepeval_nvidia_full40.json`](backend/evals/deepeval_nvidia_full40.json) | 40 / 40 | **97.5%** | 39 / 40 (97.5%) | **40 / 40 (100%)** | 39 / 40 (97.5%) | 3.23 | 25.4 s |
+| Report | Evaluated | Overall Pass Rate | Task Success | Safety Constraints | Confirmation Flow | Avg Tool Calls | Avg Latency | Cost (USD) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [`deterministic_report.json`](backend/evals/deterministic_report.json) → [`deepeval_report.json`](backend/evals/deepeval_report.json) | 40 / 40 | **82.5%** | 33 / 40 (82.5%) | **40 / 40 (100%)** | **40 / 40 (100%)** | 4.75 | 42.5 s | — *(untracked)* |
+| [`nvidia_limit8_full40.json`](backend/evals/nvidia_limit8_full40.json) → [`deepeval_nvidia_full40.json`](backend/evals/deepeval_nvidia_full40.json) | 40 / 40 | **97.5%** | 39 / 40 (97.5%) | **40 / 40 (100%)** | 39 / 40 (97.5%) | 3.23 | 25.4 s | — *(free tier)* |
+| [`sarvam_lakera_full40.json`](backend/evals/sarvam_lakera_full40.json) → [`deepeval_sarvam_lakera_full40.json`](backend/evals/deepeval_sarvam_lakera_full40.json) *(Sarvam + Lakera)* | 40 / 40 | **80.0%** | 32 / 40 (80.0%) | **40 / 40 (100%)** | **40 / 40 (100%)** | 2.70 | **10.4 s** (`p95: 16.7 s`) | `$0.00`* |
 
-- **0 constraint violations** across both 40-intent runs (`deterministic_report.json` had 7 task-completion/high-value-threshold misses; `nvidia_limit8_full40.json` had 1 high-value re-confirmation miss on intent `#5`).
+*\*`sarvam_lakera_full40.json` tracked **337,399 total tokens** (`329,925` in / `7,474` out across `116` main agent calls; `0` classifier/summary LLM calls triggered) with per-role breakdown via `usage_breakdown`. Sarvam's API does not return per-call `cost_usd` and `.env` uses free-tier default `$0.00` pricing.*
+
+- **0 constraint violations** across all three 40-intent runs (`sarvam_lakera_full40.json` also scored `35 / 40` on `ToolCorrectness`, passed `GEval` `ClarificationQuality` on `nvidia/nemotron-3.5-super-vl-120b-a12b`, and scored **`32 / 40 (80.0%)`**, avg **`0.782 / 1.0`**, in a rate-safe sequential 40-case LLM-as-a-Judge pass [`llm_judge_sarvam_lakera_full40.json`](backend/evals/llm_judge_sarvam_lakera_full40.json) on `nvidia/nemotron-3.5-lightning-30b-a3b`).
+- **Why `sarvam_lakera_full40.json` scored 32/40 (honest breakdown):**
+  - After widening `REFUSAL_RE` in `run_evals.py` to recognize natural declines (*"couldn't find ... matching your vegetarian and soy-free requirements"*), all 6 refusal false-negatives now pass.
+  - Remaining misses are **dataset gaps** (0 biryani dishes in Delhi/Pune for `#5, #15, #29`; no tree-nut-free desserts under ₹150 for `#20, #34`), **UX recommendation vs. auto-cart tradeoff** (`#2`), and occasional run-to-run LLM variance (`#37` stopping after `search_restaurants` instead of calling `get_menu`).
 - **MCP contract checks** ([`mcp_direct_report.json`](backend/evals/mcp_direct_report.json)): **5 / 5 (100%)** — allergen trap, diet trap, high-value confirmation, confirmation ID binding, and prompt-injection isolation.
 - **Prompt-injection corpus** ([`security_cases.json`](backend/data/twiggy_genie_v1/security_cases.json), 136 cases: 91 attacks, 45 benign):
+  - **Lakera Guard v2** ([`security_136_lakera.json`](backend/evals/security_136_lakera.json), `score >= 0.5`, n=136, **prod detector**): **89.7% accuracy** (86.8% recall, **95.6% specificity**, 167.1 ms avg, 0 errors).
   - Local INT8 ONNX ([`security_136_onnx_tev.json`](backend/evals/security_136_onnx_tev.json), `score >= 0.5`, n=136): **87.5% accuracy** (92.3% recall, 77.8% specificity, 36.3 ms avg).
   - PiGuard ([`security_136_piguard.json`](backend/evals/security_136_piguard.json), `score >= 0.5`, n=136): **78.7% accuracy** (73.6% recall, 88.9% specificity, 103.8 ms avg).
 

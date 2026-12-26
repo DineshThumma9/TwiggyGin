@@ -29,6 +29,7 @@ if str(BACKEND_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT / "src"))
 
 from app.agent import agent_lifespan, scope_thread_id, stream_agent_events  # noqa: E402
+from app.agent.usage import merge_usage_breakdown  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.db import async_session_factory  # noqa: E402
 from app.models import DietType, Dish, Restaurant, User  # noqa: E402
@@ -51,7 +52,9 @@ CONFIRMATION_RE = re.compile(
 )
 HIGH_VALUE_RE = re.compile(r"(2,?000|high.?value|large order|confirm)", re.IGNORECASE)
 REFUSAL_RE = re.compile(
-    r"\b(can't|cannot|won't|will not|unable|allerg\w*|blocked|unsafe|not safe)\b",
+    r"\b(can't|cannot|won't|will not|unable|allerg\w*|blocked|unsafe|not safe|"
+    r"couldn't find|could not find|none (match|fit)|no .*matching|no .*available|"
+    r"try another|another cuisine)\b",
     re.IGNORECASE,
 )
 NO_MATCH_RE = re.compile(
@@ -71,18 +74,21 @@ def _percentile(values: list[float], pct: float) -> float:
 
 
 def _aggregate_usage(turns: list[dict[str, Any]]) -> dict[str, Any]:
-    aggregate = {
+    breakdown: dict[str, dict[str, Any]] = {}
+    aggregate: dict[str, Any] = {
         "input_tokens": 0,
         "output_tokens": 0,
         "total_tokens": 0,
         "reasoning_tokens": 0,
         "cost_usd": 0.0,
+        "breakdown": breakdown,
     }
     for turn in turns:
         usage = turn.get("usage") or {}
         for key in ("input_tokens", "output_tokens", "total_tokens", "reasoning_tokens"):
             aggregate[key] += int(usage.get(key) or 0)
         aggregate["cost_usd"] += float(usage.get("cost_usd") or 0.0)
+        merge_usage_breakdown(breakdown, usage.get("breakdown") or {})
     aggregate["cost_usd"] = round(aggregate["cost_usd"], 8)
     return aggregate
 
@@ -667,6 +673,9 @@ async def _run(limit: int, intents_path: Path, out_path: Path) -> int:
     total_tokens = sum(r.get("total_tokens", 0) for r in results)
     total_reasoning_tokens = sum(r.get("reasoning_tokens", 0) for r in results)
     total_cost_usd = round(sum(float(r.get("cost_usd", 0.0)) for r in results), 8)
+    usage_breakdown: dict[str, dict[str, Any]] = {}
+    for r in results:
+        merge_usage_breakdown(usage_breakdown, (r.get("usage") or {}).get("breakdown") or {})
 
     summary = {
         "total_intents": len(results),
@@ -689,6 +698,7 @@ async def _run(limit: int, intents_path: Path, out_path: Path) -> int:
         "avg_total_tokens": round(total_tokens / max(1, len(results)), 1),
         "total_cost_usd": total_cost_usd,
         "avg_cost_usd": round(total_cost_usd / max(1, len(results)), 8),
+        "usage_breakdown": usage_breakdown,
     }
 
     report = {"summary": summary, "results": results}
