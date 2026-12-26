@@ -62,7 +62,7 @@ Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`. Docker Co
 | Variable | Purpose |
 | --- | --- |
 | `JWT_SECRET_KEY` | Secret for signing per-user bearer JWTs |
-| `LLM_PROVIDER` | Active provider (`sarvam`, `nvidia`, `groq`, `mistral`, `openrouter`, `gemini`, `ollama`, `cerebras`) |
+| `LLM_PROVIDER` | Active provider (`sarvam`, `nvidia`, `groq`, `mistral`, `openrouter`, `gemini`, `ollama`, `cerebras`, `huggingface`, `cloudflare`) |
 | Active provider key | e.g. `SARVAM_API_KEY`, `NVIDIA_API_KEY`, `GROQ_API_KEY`, etc. |
 
 ### Optional
@@ -87,7 +87,7 @@ Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`. Docker Co
 ### Web App Login
 | Email | Password |
 | --- | --- |
-| `test@gmail.com` | `test123` |
+| `test@gmail.com` | `test1234` |
 
 *(You can also register a fresh account at [`/signup`](https://twiggydg.vercel.app/signup).)*
 
@@ -154,5 +154,5 @@ AI coding assistants were used throughout for **technical discussions, debugging
 
 ```bash
 cd backend && uv run pytest            # backend unit & integration tests
-cd frontend && npm run typecheck && npm run build
+cd frontend && npm run lint && npm run build
 ```

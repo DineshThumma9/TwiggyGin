@@ -23,7 +23,7 @@ flowchart LR
     MCP["FastMCP Streamable HTTP<br/>/mcp (8 tools)"]
     Agent["Genie Agent (LangGraph)<br/>middleware + 8 MCP + 2 memory tools"]
     Services["Shared Services + Guardrails<br/>catalog · cart · orders · guardrails"]
-    Usage["Per-Role Usage Tracker<br/>usage.py (ContextVar)"]
+    Usage["Per-Role Usage Tracker<br/>usage.py (RoleUsageCallback)"]
   end
 
   subgraph Guard["External / Local Checks"]
@@ -157,12 +157,14 @@ LangGraph additionally persists conversation state (`AsyncPostgresSaver`) and cr
 
 ```mermaid
 flowchart TD
-  A["Incoming request + Authorization: Bearer JWT"] --> B["Decode JWT → user_id<br/>(order_id scoped on track/cancel)"]
+  A["Incoming request + Authorization: Bearer JWT"] --> B["Decode JWT → user_id<br/>(scoped carts, confirmations, orders, threads)"]
   B --> C["Canonicalize input (security.py)<br/>strip invisible Unicode · decode Base64/hex · normalize"]
   C --> D{"SHA-256 clean cache hit?"}
   D -->|No| E["Prompt-injection detector<br/>Lakera Guard v2 / INT8 ONNX"]
-  E -->|">= 0.5"| X["Reject / block before LLM sees it"]
-  E -->|"< 0.5"| F["Cache SHA-256 (max 512)"]
+  E -->|"user >= 0.99"| X["Block with refusal before LLM sees it"]
+  E -->|"tool >= 0.5"| W["Wrap in <untrusted_data> tags"]
+  E -->|"clean"| F["Cache SHA-256 (max 512)"]
+  W --> G
   D -->|Yes| G["LangGraph Genie Agent"]
   F --> G
   G --> H["Middleware stack + 8 MCP tools + 2 memory tools"]
@@ -182,14 +184,14 @@ flowchart TD
 
 ### Middleware Stack (`middleware.py`, `checkout.py`)
 1. **`SummarizationMiddleware`** — summarizes older turns using a non-streaming helper LLM when history exceeds `50` messages (keeps the last `30`).
-2. **`_CheckoutModelCallLimitMiddleware` & `_CheckoutToolCallLimitMiddleware`** — hard caps (`thread_limit=40` model calls, `50` tool calls) prevent infinite loops.
-3. **`CheckoutMiddleware`** — intercepts replies to a pending preview: checks fast regex (`_YES` / `_NO`) first, then falls back to an isolated 1-word **intent classifier LLM** (`callbacks=[]`, supports natural phrasing & Hinglish like `"haan kar do"`).
-4. **`SafeToolBatchMiddleware`** — allows **parallel execution** only for safe read-only batches (e.g. `search_restaurants`, `get_menu`), and **serializes** write/mutating calls (`add_to_cart`) to prevent race conditions.
+2. **`_CheckoutModelCallLimitMiddleware` & `_CheckoutToolCallLimitMiddleware`** — hard caps (`thread_limit=40` model calls / `50` tool calls, `run_limit=8` per turn for both) prevent infinite loops. `preview_order` is excluded from the tool-call cap, and successful `add_to_cart` / `preview_order` transitions bypass the model-call cap so auto-preview always completes.
+3. **`CheckoutMiddleware`** — strips `place_order` from `request.tools` and gates execution via `_authorize_place_order`. Handles `add_to_cart` auto-preview, `"show order preview"`, and replies to a pending preview: checks fast regex (`_YES` / `_NO`) first, then falls back to an isolated 1-word **intent classifier LLM** (`callbacks=[]`, supports natural phrasing & Hinglish like `"haan kar do"`).
+4. **`SafeToolBatchMiddleware`** — allows **parallel execution** only for safe read-only batches (`search_restaurants`, `get_menu`, `view_cart`, `track_order`), and **serializes** write/mutating calls (`add_to_cart`, `place_order`, `cancel_order`) to prevent race conditions (prioritizing mutations in mixed batches).
 5. **`NormalizeToolMessagesMiddleware`** — canonicalizes tool outputs and strips invisible characters.
-6. **`PromptInjectionGuardMiddleware`** — scans uncached user and tool messages via `SHA-256` clean-hash caches (`_clean_human_hashes`, `_clean_tool_hashes`, bounded at 512 entries) so previously cleared messages are never re-scanned.
-7. **`HumanInTheLoopMiddleware`** — pauses before mutating checkout actions for explicit user confirmation.
+6. **`PromptInjectionGuardMiddleware`** — screens uncached user and tool messages via `SHA-256` clean-hash caches (`_clean_human_hashes`, `_clean_tool_hashes`, bounded at 512 entries) so previously cleared messages are never re-scanned. User messages are blocked only at `user_block_threshold=0.99` (scores `0.5–0.98` are logged and allowed); untrusted tool outputs (`search_restaurants`, `get_menu`) are flagged at `tool_flag_threshold=0.5` and wrapped in `<untrusted_data>` tags instead of rejected.
+7. **`HumanInTheLoopMiddleware`** — pauses for explicit approve/reject decisions on `cancel_order` and on `add_to_cart` when `replace_cart=True`. (Order placement confirmation is handled separately by `CheckoutMiddleware`.)
 8. **Retries & safety on flaky networks:** Transport/timeout retries (`MCPTransportError`, `ConnectionError`, `TimeoutError`) apply **only to idempotent/read-only tools** — never `place_order`. `place_order` is protected instead by a single-use `confirmation_id` (`cart_hash`, TTL expiry, `used_at` check raising `confirmation_used`).
-9. **Per-role usage tracking (`usage.py`):** Turn-scoped `ContextVar` collector aggregates tokens, cost, and latency across `agent`, `synthesis`, `classifier`, and `summary` without breaking middleware isolation.
+9. **Per-role usage tracking (`usage.py`):** `RoleUsageCallback` (`BaseCallbackHandler`) appends helper-model telemetry to an explicit per-turn `aux_records` list passed into `_get_middleware()`, aggregating tokens, cost, and latency across `agent`, `synthesis`, `classifier`, and `summary` without breaking middleware isolation.
 
 ---
 
@@ -201,10 +203,10 @@ flowchart TD
 ## Trade-offs & Limitations
 
 - **Single process for API + MCP:** Running `/mcp` inside the FastAPI app keeps deployment simple and fits a single 512 MB container, at the cost of coupling MCP scaling/restarts to the REST API.
-- **Process-local caches (`max_size=512`):** Both `_cached_mcp_tools` and the SHA-256 clean-message caches live in memory — simple and zero-latency, but not shared across multiple workers/replicas and cleared on restart.
+- **Process-local caches:** `_cached_mcp_tools` (single in-memory list of the 8 MCP tool schemas) and the two SHA-256 clean-message caches (`max_size=512` each) live in memory — simple and zero-latency, but not shared across multiple workers/replicas and cleared on restart.
 - **Rate-limit sensitivity (upstream & app-level):** Main agent, confirmation classifier, and summarizer all call external LLM APIs; bursting on free-tier quotas (e.g., NVIDIA 40 RPM) triggers `429` throttling, and there is no per-user app-level rate limiter on REST/`/mcp` yet.
 - **Multilingual & voice input:** No speech-to-text pipeline or full multilingual normalization yet; non-English inputs outside basic Hinglish confirmation phrases miss the fast confirmation regex and fall back to the classifier.
 - **General-purpose injection detector:** Lakera Guard v2 (`89.7%` accuracy, `95.6%` specificity) and local INT8 ONNX (`87.5%` accuracy, `77.8%` specificity) are not domain-tuned for food ordering, so tricky benign phrases can occasionally trip false positives.
-- **Cross-city ETA calculation:** `estimate_eta_mins` computes Haversine distance from the user's saved profile `lat`/`lng`; ordering from a restaurant in a different city than the saved address produces inflated travel times (~2,000 min).
+- **Cross-city ETA calculation (cart & orders):** Catalog search/menu already fall back to the target city center via `_reference_coords(user, target_city)`. However, `get_cart`, `preview_order`, and `place_order` compute Haversine distance from the user's saved profile `lat`/`lng`, so ordering from a restaurant in a different city than the saved address produces inflated travel times (~2,000 min).
 - **Order tracking is pull-based (G3 partial):** Order lifecycle transitions are simulated, and status is checked via `track_order` / REST polling rather than pushed live into the chat over SSE/WebSocket.
 - **Vercel proxy & long-lived `GET /mcp` SSE streams:** `vercel.json` rewrites give evaluators a single URL (`https://twiggydg.vercel.app/mcp`) for `POST /mcp` JSON-RPC calls, but long-lived background `GET /mcp` SSE streams opened by some MCP clients can be dropped at Vercel's proxy timeout. Direct clients should use the Northflank URL (`https://http--twiggy-backend--5dzwpn9k9vdp.code.run/mcp`).

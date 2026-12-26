@@ -12,7 +12,7 @@ ARG PRELOAD_ONNX=1
 ENV HF_HOME=/app/huggingface
 COPY src/app/agent/security.py ./src/app/agent/security.py
 RUN if [ "$PRELOAD_ONNX" = "1" ]; then \
-      .venv/bin/python -c "import runpy; runpy.run_path('src/app/agent/security.py')['get_injection_detector']()"; \
+      .venv/bin/python -c "import runpy; runpy.run_path('src/app/agent/security.py')['OnnxPromptInjectionDetector']()"; \
     fi
 
 COPY README.md ./
@@ -21,6 +21,7 @@ RUN uv sync --no-cache \
     --frozen --no-dev --no-install-package deepeval
 
 FROM python:3.13-slim
+ARG PRELOAD_ONNX=1
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home twiggy
@@ -28,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" \
     HF_HOME=/app/huggingface \
-    HF_HUB_OFFLINE=1 \
+    HF_HUB_OFFLINE=${PRELOAD_ONNX} \
     PYTHONUNBUFFERED=1 \
     PORT=8000
 COPY --from=build --chown=twiggy:twiggy /app /app
