@@ -50,11 +50,16 @@ logs/
 Thumbs.db
 *.sw?
 backend/evals/*
+!backend/evals/README.md
 !backend/evals/deterministic_report.json
 !backend/evals/deepeval_report.json
 !backend/evals/nvidia_limit8_full40.json
 !backend/evals/deepeval_nvidia_full40.json
+!backend/evals/sarvam_lakera_full40.json
+!backend/evals/deepeval_sarvam_lakera_full40.json
+!backend/evals/llm_judge_sarvam_lakera_full40.json
 !backend/evals/mcp_direct_report.json
+!backend/evals/security_136_lakera.json
 !backend/evals/security_136_onnx_tev.json
 !backend/evals/security_136_piguard.json
 backend/scripts/*
