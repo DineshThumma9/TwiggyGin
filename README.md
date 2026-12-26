@@ -44,8 +44,8 @@ Open `http://localhost:5173`.
 ## Deployment
 
 ### Live Production (Vercel + Northflank)
-- **Frontend (Vercel):** Deployed from the `frontend` Root Directory (`Vite` preset) at `https://twiggydg.vercel.app` with `VITE_API_BASE_URL` pointing to the backend origin.
-- **Backend & DB (Northflank `europe-west`):** Always-on `nf-compute-20` (512 MB) container built from [`backend/Dockerfile`](backend/Dockerfile) with `--build-arg PRELOAD_ONNX=0` and `INJECTION_DETECTOR=lakera`, backed by a managed PostgreSQL addon (`twiggy-db`) and seeded via `python -m app.seed`. `db.py` maps libpq `sslmode` query parameters to `asyncpg` `connect_args["ssl"]` while preserving `DATABASE_URL` for `psycopg` checkpointing.
+- **Frontend (Vercel):** Deployed from the `frontend` Root Directory (`Vite` preset) at `https://twiggydg.vercel.app` with `VITE_API_BASE_URL` pointing to the backend origin, and `vercel.json` rewrites proxying `/api/*` and `/mcp` to the backend.
+- **Backend & DB (Northflank `europe-west`):** Always-on `nf-compute-20` (512 MB) container at `https://http--twiggy-backend--5dzwpn9k9vdp.code.run` built from [`backend/Dockerfile`](backend/Dockerfile) with `--build-arg PRELOAD_ONNX=0` and `INJECTION_DETECTOR=lakera`, backed by a managed PostgreSQL addon (`twiggy-db`) and seeded via `python -m app.seed`. `db.py` maps libpq `sslmode` query parameters to `asyncpg` `connect_args["ssl"]` while preserving `DATABASE_URL` for `psycopg` checkpointing.
 
 ### Render Blueprint (Alternative 2 GB+ Setup)
 The root [Render Blueprint](render.yaml) configures the Docker backend (`1c-2g`) and
@@ -91,8 +91,12 @@ See [`backend/.env.example`](backend/.env.example) for the full template. Key se
 
 With `ENABLE_EVAL_AUTH=true`, `POST /api/eval/token` creates a fresh isolated user with the requested profile and returns a bearer token valid for both the REST API and `/mcp`:
 
+- **Live (via Vercel proxy):** `https://twiggydg.vercel.app/api/eval/token`
+- **Live (direct backend):** `https://http--twiggy-backend--5dzwpn9k9vdp.code.run/api/eval/token`
+- **Local:** `http://127.0.0.1:8000/api/eval/token`
+
 ```bash
-curl -sS -X POST http://127.0.0.1:8000/api/eval/token \
+curl -sS -X POST https://twiggydg.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{
     "diet": "veg",
@@ -113,7 +117,10 @@ Allowed values for `diet`: `"veg"`, `"jain"`, `"eggetarian"`, `"nonveg"`.
 
 ## Connecting an MCP Client
 
-Endpoint: `http://127.0.0.1:8000/mcp` (Streamable HTTP) with header `Authorization: Bearer <token>`.
+Endpoints (Streamable HTTP, with header `Authorization: Bearer <token>`):
+- **Live (via Vercel proxy):** `https://twiggydg.vercel.app/mcp`
+- **Live (direct backend, recommended for long-lived SSE):** `https://http--twiggy-backend--5dzwpn9k9vdp.code.run/mcp`
+- **Local:** `http://127.0.0.1:8000/mcp`
 
 Example config for MCP-compatible clients (Cursor / Claude Desktop / MCP Inspector):
 
@@ -121,7 +128,7 @@ Example config for MCP-compatible clients (Cursor / Claude Desktop / MCP Inspect
 {
   "mcpServers": {
     "twiggy": {
-      "url": "http://127.0.0.1:8000/mcp/",
+      "url": "https://twiggydg.vercel.app/mcp",
       "headers": {
         "Authorization": "Bearer <token-from-/api/eval/token>"
       }
