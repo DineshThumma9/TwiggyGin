@@ -404,6 +404,8 @@ def _build_aux_model(
     *,
     role: str | None = None,
     aux_records: list[dict[str, Any]] | None = None,
+    timeout: float = 20.0,
+    max_retries: int = 1,
 ) -> Any:
     """Build a non-streaming helper LLM; defaults to the main llm_provider when unset."""
     provider = (provider_override or settings.llm_provider).lower()
@@ -414,9 +416,9 @@ def _build_aux_model(
         overrides = {
             k: v
             for k, v in (
-                ("request_timeout", 20.0),
-                ("timeout", 20.0),
-                ("max_retries", 1),
+                ("request_timeout", timeout),
+                ("timeout", timeout),
+                ("max_retries", max_retries),
                 ("streaming", False),
                 ("disable_streaming", True),
             )
@@ -428,9 +430,9 @@ def _build_aux_model(
         bind_kwargs: dict[str, Any] = {}
         if extra_body := _SUMMARY_EXTRA_BODY.get(provider):
             bind_kwargs["extra_body"] = extra_body
-        if provider == "nvidia":
+        if provider in {"nvidia", "openrouter"}:
             # Pass timeout per-call because model_copy does not rebuild existing OpenAI clients.
-            bind_kwargs["timeout"] = 20.0
+            bind_kwargs["timeout"] = timeout
         if bind_kwargs:
             model = model.bind(**bind_kwargs)
     if role is not None and aux_records is not None and hasattr(model, "with_config"):
@@ -447,12 +449,16 @@ def _get_middleware(
         settings.summary_model,
         role="summary",
         aux_records=aux_records,
+        timeout=20.0,
+        max_retries=1,
     )
     classifier_llm = _build_aux_model(
         settings.classifier_provider,
         settings.classifier_model,
         role="classifier",
         aux_records=aux_records,
+        timeout=6.0,
+        max_retries=0,
     )
     return [
         SummarizationMiddleware(

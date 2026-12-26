@@ -1,5 +1,6 @@
 """Keep checkout authorization strictly gated on explicit user confirmation."""
 
+import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -25,6 +26,7 @@ _YES = re.compile(
 _NO = re.compile(r"(?:no(?:,? thanks)?|don['’]t order|cancel checkout)[.!]?", re.I)
 
 _CLASSIFY_TAG = "internal_classifier"
+CLASSIFIER_TIMEOUT_SECONDS = 6.0
 _CLASSIFY_PROMPT = """Classify the user's reply to a pending food order preview.
 Respond with EXACTLY ONE word:
 - CONFIRM: ONLY if the user unambiguously confirms placing the pending order right now, with NO edits, additions, removals, swaps, questions, or conditions (including natural phrasing or Hinglish like "haan kar do").
@@ -113,9 +115,12 @@ async def _aclassify_reply(user_text: str, model: BaseChatModel | None) -> str:
     if model is None or not user_text:
         return "OTHER"
     try:
-        result = await model.ainvoke(
-            [SystemMessage(content=_CLASSIFY_PROMPT), HumanMessage(content=user_text)],
-            config={"callbacks": [], "tags": [_CLASSIFY_TAG]},
+        result = await asyncio.wait_for(
+            model.ainvoke(
+                [SystemMessage(content=_CLASSIFY_PROMPT), HumanMessage(content=user_text)],
+                config={"callbacks": [], "tags": [_CLASSIFY_TAG]},
+            ),
+            timeout=CLASSIFIER_TIMEOUT_SECONDS,
         )
         return _parse_decision(_extract_text(getattr(result, "content", "")))
     except Exception:
